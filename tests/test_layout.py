@@ -122,6 +122,31 @@ class BatchTest(unittest.TestCase):
         for index in range(4):
             np.testing.assert_array_equal(out[index], frames[index].transpose(1, 2, 0))
 
+    def test_tensor_and_numpy_layout_paths_agree(self) -> None:
+        info = _info("net/input", (4, 6, 3))
+        frames = torch.randn(5, 3, 4, 6)
+        expected = _align_layout(frames.numpy(), info)
+        for variant in (frames, frames.contiguous(memory_format=torch.channels_last)):
+            out = _align_layout(variant, info)
+            self.assertIsInstance(out, torch.Tensor)
+            self.assertTrue(out.is_contiguous())
+            np.testing.assert_array_equal(out.numpy(), expected)
+
+    def test_feeds_accept_channels_last_and_other_dtypes(self) -> None:
+        info = _info("net/input", (4, 6, 3))
+        base = torch.randn(2, 3, 4, 6)
+        expected = _feeds_for_vstreams((base,), ["net/input"], [info])["net/input"]
+        for variant in (
+            base.contiguous(memory_format=torch.channels_last),
+            base.double(),
+            base.half().float(),
+        ):
+            feed = _feeds_for_vstreams((variant,), ["net/input"], [info])["net/input"]
+            self.assertEqual(feed.dtype, np.float32)
+            self.assertTrue(feed.flags["C_CONTIGUOUS"])
+            np.testing.assert_allclose(feed, _feeds_for_vstreams((variant.float(),), ["net/input"], [info])["net/input"])
+        self.assertEqual(expected.shape, (2, 4, 6, 3))
+
     def test_device_outputs_keep_frame_order(self) -> None:
         logits = np.arange(8 * 10, dtype=np.float32).reshape(8, 1, 1, 10)
         (out,) = _outputs_from_result(

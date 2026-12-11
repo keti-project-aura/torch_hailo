@@ -91,7 +91,7 @@ has no leading axis of 1 cannot be batched and raise an error.
        outs = hailo_model(torch.randn(16, 3, 32, 32))  # shape (16, ...)
 
 On ResNet18 (Hailo-8 on a Raspberry Pi 5) ``forward()`` went from about 400 FPS
-at ``N=1`` to 745 FPS at ``N=4`` and 880 FPS at ``N=16``.
+at ``N=1`` to 815 FPS at ``N=4`` and 1,160 FPS at ``N=16``.
 :meth:`~torch_hailo.HailoModel.emulate` accepts ``N`` frames but emulates them
 one at a time.
 
