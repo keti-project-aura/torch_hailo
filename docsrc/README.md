@@ -68,17 +68,17 @@ The built site is attached to each run as the `github-pages` artifact. Download 
 
 ### Publishing to Pages
 
-Deployment is opt-in because **GitHub Free does not support Pages for private repositories**. This repository is private, so the deploy job is skipped by default. To publish at https://keti-project-aura.github.io/torch_hailo/:
+The site is published at https://keti-project-aura.github.io/torch_hailo/. Pushes to `main` deploy it automatically.
 
-1. Make the repository public, or move the organization to a plan that supports private Pages.
-2. Enable Pages with the workflow as its source:
+Deployment is gated by the `PAGES_ENABLED` repository variable. If this repository is ever made private again, note that **GitHub Free does not support Pages for private repositories**; the deploy job would fail, so turn it off until the plan supports it:
 
-   ```bash
-   gh api -X POST repos/keti-project-aura/torch_hailo/pages -f build_type=workflow
-   ```
+```bash
+gh variable set PAGES_ENABLED --body false --repo keti-project-aura/torch_hailo
+```
 
-3. Turn the deploy job on with a repository variable, then re-run the **docs** workflow:
+To set Pages up on a fresh repository, enable it with the workflow as its source and then turn the variable on:
 
-   ```bash
-   gh variable set PAGES_ENABLED --body true --repo keti-project-aura/torch_hailo
-   ```
+```bash
+gh api -X POST repos/<owner>/<repo>/pages -f build_type=workflow
+gh variable set PAGES_ENABLED --body true --repo <owner>/<repo>
+```
