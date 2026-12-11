@@ -139,6 +139,21 @@ TORCH_HAILO_FIXTURE=~/fixture python -m unittest tests.test_device_forward -v
 
 Without `TORCH_HAILO_FIXTURE`, `hailo_platform`, or a visible device, these tests are skipped, so CI is unaffected.
 
+## Torchvision benchmark
+
+`scripts/benchmark_torchvision.py` compiles a torchvision classifier and measures top-1, agreement with FP32, and logit cosine for FP32, the PT2E reference, the host emulator, and the device. The data directory is an ImageNet-style folder (for example Imagenette).
+
+```bash
+# Compile host
+python scripts/benchmark_torchvision.py build --model resnet18 --hw-arch hailo8 --data DATA --out /tmp/bench
+rsync -a /tmp/bench/ device:~/bench/
+
+# Device
+python scripts/benchmark_torchvision.py device --out ~/bench
+```
+
+The DFC without a GPU uses optimization level 0 and only 64 calibration entries by default. `compile()` therefore adds `model_optimization_config(calibration, calibset_size=N)` when you pass more samples, unless your model script already sets it.
+
 ## Limits
 
 - Batch size 1 and the same static shape used for `torch.export`

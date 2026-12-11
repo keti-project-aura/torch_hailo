@@ -87,6 +87,7 @@ class HailoDFCCompiler:
             # DFC 5.x disables hailo8 unless the model script opts in. DFC 3.x
             # does not know the command, so it is added only when needed.
             model_script = "allow_hailo8()\n" + model_script
+        model_script = _with_calibset_size(model_script, request.calibration)
         if model_script:
             runner.load_model_script(model_script)
         calibration = _calibration_for_optimize(request.calibration)
@@ -137,6 +138,7 @@ class HailoModel(torch.nn.Module):
         har: bytes | None = None,
         reference_model: GraphModule | None = None,
         diagnostics: Mapping[str, Any] | None = None,
+        output_shapes: Sequence[Sequence[int]] | None = None,
     ) -> None:
         super().__init__()
         self.hef = bytes(hef)
@@ -144,9 +146,15 @@ class HailoModel(torch.nn.Module):
         self.hw_arch = hw_arch
         self.input_names = list(input_names)
         self.output_names = list(output_names)
+        # PyTorch-layout output shapes recorded at compile time. Outputs are
+        # reshaped to these so forward() and emulate() match the original model.
+        self.output_shapes: list[tuple[int, ...]] | None = (
+            [tuple(int(dim) for dim in shape) for shape in output_shapes] if output_shapes is not None else None
+        )
         self.reference_model = reference_model
         self.diagnostics: dict[str, Any] = dict(diagnostics or {})
         self._session: _DeviceSession | None = None
+        self._emulator_runner: Any = None
 
     def save(self, path: str | os.PathLike) -> None:
         """Write ``model.hef`` and, when present, ``model.har`` under ``path``."""
@@ -172,6 +180,7 @@ class HailoModel(torch.nn.Module):
                     "hw_arch": self.hw_arch,
                     "input_names": self.input_names,
                     "output_names": self.output_names,
+                    "output_shapes": self.output_shapes,
                     "diagnostics": self.diagnostics,
                 },
                 meta_file,
@@ -213,6 +222,7 @@ class HailoModel(torch.nn.Module):
             output_names=output_names,
             har=har,
             diagnostics=meta.get("diagnostics"),
+            output_shapes=meta.get("output_shapes"),
         )
 
     @contextlib.contextmanager
@@ -252,16 +262,20 @@ class HailoModel(torch.nn.Module):
                 "emulate() requires hailo_sdk_client from the Hailo Dataflow Compiler."
             ) from exc
 
-        with tempfile.TemporaryDirectory(prefix="torch_hailo_emu_") as directory:
-            har_path = os.path.join(directory, _HAR_NAME)
-            with open(har_path, "wb") as har_file:
-                har_file.write(self.har)
-            runner = ClientRunner(hw_arch=self.hw_arch)
-            runner.load_har(har_path)
-            feed = _emulator_feed(args, self.input_names)
-            with runner.infer_context(InferenceContext.SDK_QUANTIZED) as ctx:
-                result = runner.infer(ctx, feed, batch_size=1)
-        return _emulator_outputs(result, args[0].device)
+        runner = self._emulator_runner
+        if runner is None:
+            # Loading a HAR takes seconds, so keep the runner for later calls.
+            with tempfile.TemporaryDirectory(prefix="torch_hailo_emu_") as directory:
+                har_path = os.path.join(directory, _HAR_NAME)
+                with open(har_path, "wb") as har_file:
+                    har_file.write(self.har)
+                runner = ClientRunner(hw_arch=self.hw_arch)
+                runner.load_har(har_path)
+            self._emulator_runner = runner
+        feed = _emulator_feed(args, self.input_names)
+        with runner.infer_context(InferenceContext.SDK_QUANTIZED) as ctx:
+            result = runner.infer(ctx, feed, batch_size=1)
+        return _emulator_outputs(result, args[0].device, self.output_shapes)
 
     def compare_to_reference(self, *args: torch.Tensor, **kwargs: torch.Tensor) -> AccuracyReport:
         """Compare the CPU ``convert_pt2e`` reference against ``emulate``."""
@@ -351,7 +365,9 @@ class _DeviceSession:
         assert self._output_infos is not None
         feeds = _feeds_for_vstreams(args, self.model.input_names, self._input_infos)
         result = self._pipeline.infer(feeds)
-        outputs = _outputs_from_result(result, self._output_infos, args[0].device)
+        outputs = _outputs_from_result(
+            result, self._output_infos, args[0].device, self.model.output_shapes
+        )
         if len(outputs) == 1:
             return outputs[0]
         return tuple(outputs)
@@ -404,6 +420,7 @@ def lower_to_hailo(
             f"The FP32 graph has {len(input_names)} inputs, but {len(inputs)} examples were given."
         )
     output_names = _output_names(quantizer.float_model, inputs)
+    output_shapes = _output_shapes(quantizer.float_model, inputs)
     input_shapes = {
         name: [int(dim) for dim in tensor.shape] for name, tensor in zip(input_names, inputs)
     }
@@ -449,6 +466,7 @@ def lower_to_hailo(
         har=result.har,
         reference_model=quantized_model,
         diagnostics=diagnostics,
+        output_shapes=output_shapes,
     )
     if output_path is not None:
         hailo_model.save(output_path)
@@ -611,6 +629,15 @@ def _output_names(model: GraphModule, inputs: Sequence[torch.Tensor]) -> list[st
     return [f"output_{index}" for index in range(count)]
 
 
+def _output_shapes(model: GraphModule, inputs: Sequence[torch.Tensor]) -> list[tuple[int, ...]]:
+    """PyTorch-layout shape of every model output for the given example inputs."""
+
+    with torch.no_grad():
+        result = model(*[tensor.detach().cpu() for tensor in inputs])
+    outputs = result if isinstance(result, (tuple, list)) else (result,)
+    return [tuple(int(dim) for dim in tensor.shape) for tensor in outputs]
+
+
 class _LegacyExportWrapper(torch.nn.Module):
     """Wrap a torch.export module so the legacy ONNX exporter can call train()."""
 
@@ -694,6 +721,26 @@ def _default_opset(model: onnx.ModelProto) -> int | None:
     return None
 
 
+_DFC_DEFAULT_CALIBSET_SIZE = 64
+
+
+def _with_calibset_size(model_script: str, calibration: Mapping[str, np.ndarray]) -> str:
+    """Make the DFC use every recorded calibration sample.
+
+    Without a GPU the DFC drops to optimization level 0, which reads only 64
+    calibration entries however many are supplied. ``calibset_size`` raises that
+    limit. A script that already configures calibration is left alone.
+    """
+
+    if "calibset_size" in model_script or "model_optimization_config(calibration" in model_script:
+        return model_script
+    count = min((len(array) for array in calibration.values()), default=0)
+    if count <= _DFC_DEFAULT_CALIBSET_SIZE:
+        return model_script
+    line = f"model_optimization_config(calibration, calibset_size={count})\n"
+    return model_script + ("" if not model_script or model_script.endswith("\n") else "\n") + line
+
+
 def _calibration_for_optimize(calibration: Mapping[str, np.ndarray]) -> np.ndarray | dict[str, np.ndarray]:
     # The DFC converts ONNX NCHW inputs to Hailo NHWC and expects calibration in that layout.
     aligned = {name: _nchw_to_nhwc(array) for name, array in calibration.items()}
@@ -768,17 +815,59 @@ def _align_layout(array: np.ndarray, info) -> np.ndarray:
     return np.ascontiguousarray(np.transpose(array, (0, 2, 3, 1)))
 
 
-def _outputs_from_result(result, output_infos, device: torch.device) -> list[torch.Tensor]:
-    """Return outputs in PyTorch layout: rank-4 ``NHWC`` vstreams become NCHW."""
+def _outputs_from_result(
+    result,
+    output_infos,
+    device: torch.device,
+    output_shapes: Sequence[Sequence[int]] | None = None,
+) -> list[torch.Tensor]:
+    """Return outputs in PyTorch layout: rank-4 ``NHWC`` vstreams become NCHW.
 
+    ``output_shapes`` are the shapes the original model produced. When given,
+    each output is reshaped to match, so a classifier head returns ``(N, classes)``
+    instead of whatever frame shape the device reports.
+    """
+
+    shapes = _shapes_for(output_shapes, len(output_infos))
     tensors = []
-    for info in output_infos:
+    for index, info in enumerate(output_infos):
         value = result[info.name] if isinstance(result, dict) else result
         array = np.asarray(value)
         if array.ndim == 4 and _vstream_order(info) == "NHWC":
             array = np.transpose(array, (0, 3, 1, 2))
+        array = _match_output_shape(array, shapes[index], channels_last=False)
         tensors.append(torch.from_numpy(np.ascontiguousarray(array)).to(device))
     return tensors
+
+
+def _shapes_for(output_shapes: Sequence[Sequence[int]] | None, count: int) -> list[tuple[int, ...] | None]:
+    if output_shapes is None or len(output_shapes) != count:
+        return [None] * count
+    return [tuple(int(dim) for dim in shape) for shape in output_shapes]
+
+
+def _match_output_shape(
+    array: np.ndarray, expected: tuple[int, ...] | None, *, channels_last: bool
+) -> np.ndarray:
+    """Bring ``array`` to the PyTorch output shape ``expected``.
+
+    ``channels_last`` marks a rank-4 array in the DFC's NHWC layout, which is
+    transposed to NCHW first. Anything else only needs a reshape, for example a
+    ``(1, 1, 1, 10)`` classifier output becoming ``(1, 10)``.
+    """
+
+    if expected is None:
+        return array
+    if channels_last and array.ndim == 4 and len(expected) == 4:
+        array = np.transpose(array, (0, 3, 1, 2))
+    if array.shape == expected:
+        return array
+    if array.size != int(np.prod(expected)):
+        raise ValueError(
+            f"Output has shape {tuple(array.shape)} ({array.size} values), which cannot be "
+            f"reshaped to the model output shape {expected}."
+        )
+    return array.reshape(expected)
 
 
 def _emulator_feed(args: Sequence[torch.Tensor], input_names: Sequence[str]):
@@ -791,22 +880,32 @@ def _emulator_feed(args: Sequence[torch.Tensor], input_names: Sequence[str]):
     return {name: array for name, array in zip(input_names, arrays)}
 
 
-def _emulator_outputs(result, device: torch.device) -> torch.Tensor | tuple[torch.Tensor, ...]:
+def _emulator_outputs(
+    result,
+    device: torch.device,
+    output_shapes: Sequence[Sequence[int]] | None = None,
+) -> torch.Tensor | tuple[torch.Tensor, ...]:
     if isinstance(result, dict):
         values = list(result.values())
     elif isinstance(result, (list, tuple)):
         values = list(result)
     else:
         values = [result]
+    shapes = _shapes_for(output_shapes, len(values))
     tensors = []
-    for value in values:
+    for value, expected in zip(values, shapes):
         array = np.asarray(value)
-        if array.ndim == 3:
-            array = array[None, ...]
-        if array.ndim == 4 and array.shape[-1] not in (0, 1) and array.shape[1] != array.shape[-1]:
-            # Prefer NHWC -> NCHW when channels look like the last axis.
-            if array.shape[-1] <= 512 and array.shape[1] == array.shape[2]:
-                array = np.transpose(array, (0, 3, 1, 2))
+        if expected is not None:
+            # The emulator reports DFC layout (NHWC), so the recorded PyTorch
+            # shape decides the final layout instead of a guess from the data.
+            array = _match_output_shape(array, expected, channels_last=True)
+        else:
+            # Artifacts saved before output shapes were recorded: guess.
+            if array.ndim == 3:
+                array = array[None, ...]
+            if array.ndim == 4 and array.shape[-1] not in (0, 1) and array.shape[1] != array.shape[-1]:
+                if array.shape[-1] <= 512 and array.shape[1] == array.shape[2]:
+                    array = np.transpose(array, (0, 3, 1, 2))
         tensors.append(torch.from_numpy(np.ascontiguousarray(array)).to(device))
     if len(tensors) == 1:
         return tensors[0]

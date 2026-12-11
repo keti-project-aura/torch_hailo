@@ -216,6 +216,27 @@ class Pt2eFlowTest(unittest.TestCase):
             self.assertEqual(loaded.input_names, ["x"])
             self.assertEqual(loaded.output_names, ["y"])
             self.assertIsNone(loaded.reference_model)
+            self.assertIsNone(loaded.output_shapes)
+
+    def test_output_shapes_survive_save_and_load(self) -> None:
+        model = HailoModel(
+            b"fake-hef",
+            hw_arch="hailo8",
+            input_names=["x"],
+            output_names=["y"],
+            output_shapes=[[1, 10]],
+        )
+        self.assertEqual(model.output_shapes, [(1, 10)])
+        with tempfile.TemporaryDirectory() as directory:
+            model.save(directory)
+            self.assertEqual(HailoModel.load(directory).output_shapes, [(1, 10)])
+
+    def test_compile_records_pytorch_output_shapes(self) -> None:
+        torch.manual_seed(0)
+        example = (torch.randn(1, 3, 16, 16),)
+        calibration = [torch.randn(1, 3, 16, 16) for _ in range(4)]
+        hailo_model = compile(Tiny().eval(), example, calibration, compiler=FakeCompiler())
+        self.assertEqual(hailo_model.output_shapes, [(1, 5)])
 
     def test_forward_without_device_raises(self) -> None:
         model = HailoModel(

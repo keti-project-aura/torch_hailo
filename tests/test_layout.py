@@ -11,7 +11,14 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from torch_hailo.lower import _align_layout, _feeds_for_vstreams, _outputs_from_result
+from torch_hailo.lower import (
+    _align_layout,
+    _emulator_outputs,
+    _feeds_for_vstreams,
+    _match_output_shape,
+    _outputs_from_result,
+    _with_calibset_size,
+)
 
 
 def _info(name: str, shape: tuple[int, ...], order: str = "NHWC") -> SimpleNamespace:
@@ -71,6 +78,74 @@ class FeedsAndOutputsTest(unittest.TestCase):
         logits = np.arange(10, dtype=np.float32).reshape(1, 10)
         (out,) = _outputs_from_result({"net/fc": logits}, [_info("net/fc", (10,), order="NC")], torch.device("cpu"))
         self.assertEqual(tuple(out.shape), (1, 10))
+
+    def test_device_output_is_reshaped_to_the_model_shape(self) -> None:
+        # A classifier head can come back as a 4-D frame; the model returned (N, classes).
+        frame = np.arange(10, dtype=np.float32).reshape(1, 1, 1, 10)
+        info = _info("net/fc", (1, 1, 10))
+        (out,) = _outputs_from_result({"net/fc": frame}, [info], torch.device("cpu"), [(1, 10)])
+        self.assertEqual(tuple(out.shape), (1, 10))
+        np.testing.assert_array_equal(out.numpy().ravel(), np.arange(10))
+
+
+class MatchOutputShapeTest(unittest.TestCase):
+    def test_none_leaves_the_array_alone(self) -> None:
+        array = np.zeros((1, 1, 1, 10), dtype=np.float32)
+        self.assertIs(_match_output_shape(array, None, channels_last=True), array)
+
+    def test_channels_last_rank4_becomes_nchw(self) -> None:
+        nhwc = np.arange(1 * 4 * 5 * 8, dtype=np.float32).reshape(1, 4, 5, 8)
+        out = _match_output_shape(nhwc, (1, 8, 4, 5), channels_last=True)
+        self.assertEqual(out.shape, (1, 8, 4, 5))
+        np.testing.assert_array_equal(out[0, 2], nhwc[0, :, :, 2])
+
+    def test_channels_last_square_feature_map_is_still_transposed(self) -> None:
+        # (1, 4, 4, 4) is the same shape in both layouts; the DFC emits NHWC.
+        nhwc = np.arange(64, dtype=np.float32).reshape(1, 4, 4, 4)
+        out = _match_output_shape(nhwc, (1, 4, 4, 4), channels_last=True)
+        np.testing.assert_array_equal(out, np.transpose(nhwc, (0, 3, 1, 2)))
+
+    def test_classifier_output_loses_singleton_axes(self) -> None:
+        out = _match_output_shape(np.zeros((1, 1, 1, 1000), dtype=np.float32), (1, 1000), channels_last=True)
+        self.assertEqual(out.shape, (1, 1000))
+        out = _match_output_shape(np.zeros((1, 1000, 1, 1), dtype=np.float32), (1, 1000), channels_last=True)
+        self.assertEqual(out.shape, (1, 1000))
+
+    def test_size_mismatch_is_an_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "cannot be reshaped"):
+            _match_output_shape(np.zeros((1, 3), dtype=np.float32), (1, 4), channels_last=False)
+
+    def test_emulator_outputs_use_recorded_shapes(self) -> None:
+        out = _emulator_outputs(np.zeros((1, 1, 1, 10), dtype=np.float32), torch.device("cpu"), [(1, 10)])
+        self.assertEqual(tuple(out.shape), (1, 10))
+
+    def test_emulator_outputs_without_shapes_keep_the_old_guess(self) -> None:
+        nhwc = np.zeros((1, 6, 6, 8), dtype=np.float32)
+        out = _emulator_outputs(nhwc, torch.device("cpu"))
+        self.assertEqual(tuple(out.shape), (1, 8, 6, 6))
+
+
+class CalibsetSizeTest(unittest.TestCase):
+    def test_large_calibration_raises_the_dfc_limit(self) -> None:
+        calibration = {"x": np.zeros((1024, 3, 8, 8), dtype=np.float32)}
+        script = _with_calibset_size("", calibration)
+        self.assertEqual(script, "model_optimization_config(calibration, calibset_size=1024)\n")
+
+    def test_line_is_appended_after_existing_commands(self) -> None:
+        calibration = {"x": np.zeros((200, 3, 8, 8), dtype=np.float32)}
+        script = _with_calibset_size("allow_hailo8()", calibration)
+        self.assertEqual(script, "allow_hailo8()\nmodel_optimization_config(calibration, calibset_size=200)\n")
+
+    def test_small_calibration_is_untouched(self) -> None:
+        calibration = {"x": np.zeros((64, 3, 8, 8), dtype=np.float32)}
+        self.assertEqual(_with_calibset_size("", calibration), "")
+
+    def test_user_calibration_config_wins(self) -> None:
+        calibration = {"x": np.zeros((500, 3, 8, 8), dtype=np.float32)}
+        mine = "model_optimization_config(calibration, batch_size=4)\n"
+        self.assertEqual(_with_calibset_size(mine, calibration), mine)
+        mine = "model_optimization_config(calibration, calibset_size=128)\n"
+        self.assertEqual(_with_calibset_size(mine, calibration), mine)
 
 
 if __name__ == "__main__":
