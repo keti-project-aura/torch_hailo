@@ -21,6 +21,7 @@ graph and the inputs captured during calibration to the DFC.
 
 from torchao.quantization.pt2e.quantize_pt2e import convert_pt2e, prepare_pt2e
 
+from torch_hailo._version import __version__
 from torch_hailo.compile import compile
 from torch_hailo.lower import AccuracyReport, HailoModel, lower_to_hailo
 from torch_hailo.qconfig import get_hailo_quantization_config
@@ -34,5 +35,6 @@ __all__ = [
     "convert_pt2e",
     "get_hailo_quantization_config",
     "lower_to_hailo",
+    "__version__",
     "prepare_pt2e",
 ]

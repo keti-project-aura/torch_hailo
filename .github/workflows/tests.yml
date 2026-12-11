@@ -5,16 +5,55 @@ on:
   pull_request:
 
 jobs:
-  unit:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Ruff
+        run: |
+          python -m pip install --upgrade pip ruff
+          ruff check src tests scripts
+
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
       - name: Install package
         run: |
           python -m pip install --upgrade pip
+          # CPU wheels keep the install small; the CUDA wheels are not needed here.
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e .
       - name: Run unit tests
-        run: python -m unittest tests.test_pt2e_flow -v
+        # Tests that need the Hailo DFC or a device skip themselves when absent.
+        run: python -m unittest discover -s tests -v
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*
+      - name: Check that no Hailo files are packaged
+        run: python scripts/check_dist.py dist
+      - name: Install the wheel and import it
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install dist/*.whl
+          python -c "import torch_hailo; print(torch_hailo.__version__)"

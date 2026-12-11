@@ -1,24 +1,69 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "torch-hailo"
-version = "0.1.0"
+dynamic = ["version"]
 description = "PyTorch 2 Export PTQ flow and Hailo NPU lowering"
+readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "KETI" }]
+keywords = ["pytorch", "hailo", "npu", "quantization", "pt2e", "edge-ai"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
+# Lower bounds are the versions the project is tested with. The Hailo Dataflow
+# Compiler and HailoRT are not on PyPI; install them from the Hailo Developer Zone.
 dependencies = [
-    "torch>=2.6",
-    "torchao",
+    "torch>=2.9",
+    "torchao>=0.17",
     "numpy",
     "onnx",
     "onnxscript",
 ]
 
+[project.optional-dependencies]
+dev = ["ruff", "build", "twine"]
+docs = ["sphinx>=7.2", "sphinx-rtd-theme>=2.0"]
+
+[project.urls]
+Homepage = "https://github.com/keti-project-aura/torch_hailo"
+Documentation = "https://keti-project-aura.github.io/torch_hailo/"
+Repository = "https://github.com/keti-project-aura/torch_hailo"
+Issues = "https://github.com/keti-project-aura/torch_hailo/issues"
+Changelog = "https://github.com/keti-project-aura/torch_hailo/blob/main/CHANGELOG.md"
+
 [tool.setuptools]
 # Package code only. Do not pull Hailo binaries in from the source tree.
 include-package-data = false
 
+[tool.setuptools.dynamic]
+version = { attr = "torch_hailo._version.__version__" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["torch_hailo*"]
+
+[tool.setuptools.package-data]
+torch_hailo = ["py.typed"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# zip() over inputs and names is intentionally lenient in a few places.
+ignore = ["B905"]

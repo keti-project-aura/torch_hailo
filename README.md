@@ -141,3 +141,7 @@ The DFC without a GPU uses optimization level 0 and only 64 calibration entries 
 - Compile with batch size 1 and the static shape used for `torch.export`; at run time `forward()` and `emulate()` take `N >= 1` frames of that shape on the first axis, and every input must use the same `N`
 - Rank-4 inputs are NCHW in PyTorch; DFC calibration is converted to NHWC
 - `layer_norm`, `group_norm`, `scaled_dot_product_attention`, `embedding`, and `native_multi_head_attention` are rejected before compile
+
+## License
+
+MIT, see [`LICENSE`](LICENSE). Hailo software (Dataflow Compiler, HailoRT, drivers) is separate and is covered by Hailo's own terms; it is not part of this package.

@@ -1,6 +1,8 @@
 # Ship only this project's source. Hailo installers, wheels, debs, and the
 # extracted software suite are proprietary and must not be redistributed.
 include README.md
+include LICENSE
+include CHANGELOG.md
 include pyproject.toml
 recursive-include src *.py
 recursive-include tests *.py
