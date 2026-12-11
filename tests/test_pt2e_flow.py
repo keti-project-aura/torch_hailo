@@ -12,8 +12,6 @@ import onnx
 import torch
 from torch import nn
 
-_HAS_DFC = importlib.util.find_spec("hailo_sdk_client") is not None
-
 from torch_hailo import (
     HailoModel,
     HailoQuantizer,
@@ -25,6 +23,8 @@ from torch_hailo import (
 )
 from torch_hailo.lower import CompileResult, HailoCompileRequest, _requires_allow_hailo8
 from torch_hailo.version import _major_minor, warn_if_untested_versions
+
+_HAS_DFC = importlib.util.find_spec("hailo_sdk_client") is not None
 
 
 def _dfc_test_arch() -> str:

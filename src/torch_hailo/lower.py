@@ -5,8 +5,9 @@ from __future__ import annotations
 import contextlib
 import os
 import tempfile
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Iterator, Mapping, Protocol, Sequence
+from typing import Any, Protocol
 
 import numpy as np
 import onnx
@@ -349,8 +350,7 @@ class _DeviceSession:
 
     def open(self) -> None:
         try:
-            from hailo_platform import HEF, InferVStreams, VDevice
-            from hailo_platform import FormatType, InputVStreamParams, OutputVStreamParams
+            from hailo_platform import HEF, FormatType, InferVStreams, InputVStreamParams, OutputVStreamParams, VDevice
         except ImportError as exc:
             raise ImportError(
                 "Running a HEF requires hailo_platform (HailoRT) and a visible Hailo device."

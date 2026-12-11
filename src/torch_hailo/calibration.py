@@ -48,7 +48,7 @@ class CalibrationStore:
             cpu = cpu[:remaining].contiguous()
         self.samples.setdefault(name, []).append(cpu)
 
-    def arrays(self) -> dict[str, "object"]:
+    def arrays(self) -> dict[str, object]:
         import numpy as np
 
         arrays: dict[str, np.ndarray] = {}

@@ -116,9 +116,10 @@ def main() -> None:
             )
 
     # Raw UINT8 vstreams: skips the host-side float <-> int8 conversion.
-    from hailo_platform import HEF, VDevice
     import os
     import tempfile
+
+    from hailo_platform import HEF, VDevice
 
     with tempfile.TemporaryDirectory() as directory:
         hef_path = os.path.join(directory, "model.hef")
@@ -154,7 +155,8 @@ def main() -> None:
     show("np.transpose + ascontiguous", _time(lambda: np.ascontiguousarray(np.transpose(arr, (0, 2, 3, 1))), n))
     tensor = torch.from_numpy(arr)
     show("tensor.detach().cpu().contiguous()", _time(lambda: tensor.detach().cpu().contiguous().float().numpy(), n))
-    show("float32 -> uint8 quantize (numpy)", _time(lambda: np.clip(np.rint(arr / 0.02) + 128, 0, 255).astype(np.uint8), n))
+    quantize = lambda: np.clip(np.rint(arr / 0.02) + 128, 0, 255).astype(np.uint8)  # noqa: E731
+    show("float32 -> uint8 quantize (numpy)", _time(quantize, n))
 
 
 def _time(fn, count: int) -> list[float]:

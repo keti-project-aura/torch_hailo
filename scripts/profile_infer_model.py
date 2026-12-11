@@ -28,7 +28,6 @@ import time
 
 import numpy as np
 
-
 ERRORS: list[BaseException] = []
 
 
@@ -156,10 +155,12 @@ def main() -> None:
         with VDevice(params) as vdevice:
             for dtype_name in ("uint8", "float32"):
                 infer_model = open_model(vdevice, hef_path, dtype_name)
-                print(f"\n== {dtype_name}: input {tuple(infer_model.input().shape)} output {tuple(infer_model.output().shape)}")
+                in_shape, out_shape = tuple(infer_model.input().shape), tuple(infer_model.output().shape)
+                print(f"\n== {dtype_name}: input {in_shape} output {out_shape}")
                 with infer_model.configure() as configured:
                     activate(configured, args.scheduler)
-                    print(f"sync run latency        {sync_latency(configured, infer_model, dtype_name, args.iterations):7.3f} ms")
+                    latency = sync_latency(configured, infer_model, dtype_name, args.iterations)
+                    print(f"sync run latency        {latency:7.3f} ms")
                     print(f"async queue size        {configured.get_async_queue_size()}")
                     for depth in (1, 2, 4, 8, 16):
                         fps = async_fps(configured, infer_model, dtype_name, depth, args.frames)

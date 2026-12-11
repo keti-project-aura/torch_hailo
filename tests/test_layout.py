@@ -15,11 +15,11 @@ from torch_hailo.lower import (
     _align_layout,
     _batch_size,
     _batched_shapes,
-    _stack_outputs,
     _emulator_outputs,
     _feeds_for_vstreams,
     _match_output_shape,
     _outputs_from_result,
+    _stack_outputs,
     _with_calibset_size,
 )
 
@@ -144,7 +144,8 @@ class BatchTest(unittest.TestCase):
             feed = _feeds_for_vstreams((variant,), ["net/input"], [info])["net/input"]
             self.assertEqual(feed.dtype, np.float32)
             self.assertTrue(feed.flags["C_CONTIGUOUS"])
-            np.testing.assert_allclose(feed, _feeds_for_vstreams((variant.float(),), ["net/input"], [info])["net/input"])
+            again = _feeds_for_vstreams((variant.float(),), ["net/input"], [info])["net/input"]
+            np.testing.assert_allclose(feed, again)
         self.assertEqual(expected.shape, (2, 4, 6, 3))
 
     def test_device_outputs_keep_frame_order(self) -> None:
