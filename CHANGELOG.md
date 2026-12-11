@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Documentation
 
+- Switch Sphinx docs to the PyData theme.
 - Tutorials 01–05 (quickstart, workflow, accuracy, quantization, device batching);
   Getting Started keeps install only and points at the tutorial path.
 - Tested models table: eight torchvision classifiers on Hailo-8 with accuracy and speed, and what limits each.

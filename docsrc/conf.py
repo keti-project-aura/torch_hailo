@@ -25,9 +25,23 @@ extensions = [
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
-html_theme = "sphinx_rtd_theme"
+html_theme = "pydata_sphinx_theme"
 html_static_path = ["_static"]
 html_title = "torch-hailo documentation"
+html_theme_options = {
+    "logo": {"text": "torch-hailo"},
+    "github_url": "https://github.com/keti-project-aura/torch_hailo",
+    "show_toc_level": 2,
+    "navigation_with_keys": True,
+    "header_links_before_dropdown": 4,
+    "secondary_sidebar_items": ["page-toc", "edit-this-page", "sourcelink"],
+}
+html_context = {
+    "github_user": "keti-project-aura",
+    "github_repo": "torch_hailo",
+    "github_version": "main",
+    "doc_path": "docsrc",
+}
 
 autodoc_default_options = {
     "members": True,

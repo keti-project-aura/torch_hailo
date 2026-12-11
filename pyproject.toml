@@ -36,7 +36,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["ruff", "build", "twine"]
-docs = ["sphinx>=7.2", "sphinx-rtd-theme>=2.0"]
+docs = ["sphinx>=7.2", "pydata-sphinx-theme>=0.15"]
 
 [project.urls]
 Homepage = "https://github.com/keti-project-aura/torch_hailo"
