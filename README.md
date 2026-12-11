@@ -89,7 +89,7 @@ model = Tiny().eval()
 example_inputs = (torch.randn(1, 3, 32, 32),)
 calibration = (torch.randn(1, 3, 32, 32) for _ in range(64))
 
-hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo10h")
+hailo_model = compile(model, example_inputs, calibration)  # hw_arch="hailo8" by default; "hailo10h" needs DFC 5.x
 report = hailo_model.compare_to_reference(*example_inputs)
 print(report.max_abs_error, report.mean_abs_error)
 
@@ -108,12 +108,13 @@ with hailo_model.session():
 
 Activations are int8 per-tensor affine and weights are int8 symmetric. Pass a configured `HailoQuantizer` to `compile(..., quantizer=...)` to override the default. Use `set_module_name`, `set_module_type`, or `set_object_type` for selective quantization.
 
-### `hw_arch="hailo8"`
+### `hw_arch` (default `"hailo8"`)
 
-Compile for Hailo-8 with DFC 3.x:
+The default target is Hailo-8, built with DFC 3.x and run with HailoRT 4.24. Pass `hw_arch="hailo10h"` for Hailo-10H with DFC 5.x and HailoRT 5.x. The DFC installed on the host must match the architecture.
 
 ```python
-hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo8")
+hailo_model = compile(model, example_inputs, calibration)                      # Hailo-8
+hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo10h")  # Hailo-10H
 ```
 
 `allow_hailo8()` is a Hailo model-script (`.alls`) command, not a `torch_hailo` Python API. DFC 5.x treats `hailo8` as a legacy architecture that must opt in with that command, while DFC 3.x rejects the command as unknown. This package asks the installed DFC (`HWArch.LEGACY_OPT_IN_HW_ARCHS`) and adds `allow_hailo8()` only when it is required, so you never pass it yourself. Even with the opt-in, DFC 5.5 stops at the allocator (see Prerequisites), so a Hailo-8 HEF needs DFC 3.x.

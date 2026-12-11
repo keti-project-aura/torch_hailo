@@ -231,6 +231,15 @@ class Pt2eFlowTest(unittest.TestCase):
             model.save(directory)
             self.assertEqual(HailoModel.load(directory).output_shapes, [(1, 10)])
 
+    def test_default_target_is_hailo8(self) -> None:
+        torch.manual_seed(0)
+        example = (torch.randn(1, 3, 16, 16),)
+        calibration = [torch.randn(1, 3, 16, 16) for _ in range(4)]
+        compiler = FakeCompiler()
+        hailo_model = compile(Tiny().eval(), example, calibration, compiler=compiler)
+        self.assertEqual(hailo_model.hw_arch, "hailo8")
+        self.assertEqual(compiler.request.hw_arch, "hailo8")
+
     def test_compile_records_pytorch_output_shapes(self) -> None:
         torch.manual_seed(0)
         example = (torch.randn(1, 3, 16, 16),)

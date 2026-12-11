@@ -217,7 +217,7 @@ class HailoModel(torch.nn.Module):
             output_names = output_names or inferred_outputs
         return cls(
             hef,
-            hw_arch=hw_arch or str(meta.get("hw_arch") or "hailo10h"),
+            hw_arch=hw_arch or str(meta.get("hw_arch") or "hailo8"),
             input_names=input_names,
             output_names=output_names,
             har=har,

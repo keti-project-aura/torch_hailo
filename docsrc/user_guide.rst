@@ -24,7 +24,7 @@ Supported scope
 | Quantization | Static int8 PTQ only |
 | Dynamic shapes | Not supported |
 | Batch size | Fixed to 1 |
-| Default ``hw_arch`` | ``hailo10h`` |
+| Default ``hw_arch`` | ``hailo8`` |
 
 Compilation
 -----------
@@ -32,7 +32,7 @@ Compilation
 Pass a ready example input tuple and a calibration iterable of the same shape.
 Optional keyword arguments:
 
-- ``hw_arch`` — Hailo architecture string (default ``hailo10h``).
+- ``hw_arch`` — Hailo architecture string (default ``hailo8``).
 - ``model_script`` — optional ALLS / model-script text loaded by the DFC.
 - ``quantizer`` — configured :class:`~torch_hailo.HailoQuantizer` (defaults to a
   global Hailo int8 config).
@@ -46,18 +46,21 @@ Optional keyword arguments:
        model,
        example_inputs,
        calibration,
-       hw_arch="hailo10h",
+       hw_arch="hailo10h",  # needs DFC 5.x and a Hailo-10H device
        model_script="performance_param(compiler_optimization_level=max)",
    )
 
-``hw_arch="hailo8"`` and ``allow_hailo8()``
--------------------------------------------
+Target architecture and ``allow_hailo8()``
+------------------------------------------
 
-Compile for Hailo-8 with DFC 3.x:
+The default target is Hailo-8 (``hw_arch="hailo8"``), built with DFC 3.x and run
+with HailoRT 4.24. Pass ``hw_arch="hailo10h"`` for Hailo-10H with DFC 5.x and
+HailoRT 5.x. The DFC installed on the host must match the architecture.
 
 .. code-block:: python
 
-   hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo8")
+   hailo_model = compile(model, example_inputs, calibration)                      # Hailo-8
+   hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo10h")  # Hailo-10H
 
 ``allow_hailo8()`` is a Hailo model-script (``.alls``) command, not a Python
 API. DFC 5.x treats ``hailo8`` as a legacy architecture that must opt in with
@@ -88,10 +91,44 @@ Inference
 Persistence
 -----------
 
-:meth:`~torch_hailo.HailoModel.save` writes ``{path}.hef`` and, when present,
-``{path}.har`` (plus a small JSON sidecar). :meth:`~torch_hailo.HailoModel.load`
-restores HEF/HAR. The CPU ``reference_model`` is not serialized; re-attach it
+:meth:`~torch_hailo.HailoModel.save` writes a directory containing ``model.hef``,
+``model.har`` (when present), and ``model.json`` (architecture, input and output
+names, and the PyTorch output shapes). :meth:`~torch_hailo.HailoModel.load`
+restores them. The CPU ``reference_model`` is not serialized; re-attach it
 after load if you still need accuracy checks.
+
+Outputs of :meth:`~torch_hailo.HailoModel.forward` and
+:meth:`~torch_hailo.HailoModel.emulate` are reshaped to the shapes the PyTorch
+model returned, for example ``(1, 1000)`` for a classifier, so they can be
+compared directly with the reference.
+
+Calibration set size
+--------------------
+
+Without a GPU the DFC runs at optimization level 0 and uses only 64
+calibration entries by default. When you pass more samples,
+:func:`~torch_hailo.compile` adds
+``model_optimization_config(calibration, calibset_size=N)`` to the model script,
+unless your ``model_script`` already sets it.
+
+Benchmark script
+----------------
+
+``scripts/benchmark_torchvision.py`` compiles a torchvision classifier and
+reports top-1, agreement with FP32, and logit cosine for FP32, the PT2E
+reference, the host emulator, and the device. Run ``build`` on the compile host,
+copy the output directory to the device, then run ``device``:
+
+.. code-block:: bash
+
+   python scripts/benchmark_torchvision.py build --model resnet18 --hw-arch hailo8 --data DATA --out /tmp/bench
+   python scripts/benchmark_torchvision.py device --out ~/bench
+
+On Hailo-8 with ResNet18 and 1024 calibration samples, the device reached the
+same top-1 as FP32 within sampling noise (argmax agreement 93% on 500 Imagenette
+images), 97% agreement with the emulator, and about 2,500 FPS for the HEF alone
+(``hailortcli benchmark``). ``forward()`` on a single image is slower because of
+host-side layout conversion and copies.
 
 Advanced APIs
 -------------

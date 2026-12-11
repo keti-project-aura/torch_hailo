@@ -8,7 +8,7 @@ Example::
     model = Tiny().eval()
     example_inputs = (torch.randn(1, 3, 32, 32),)
     calibration = (torch.randn(1, 3, 32, 32) for _ in range(64))
-    hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo10h")
+    hailo_model = compile(model, example_inputs, calibration)
     report = hailo_model.compare_to_reference(*example_inputs)
     hailo_model.save("tiny_hailo")
 

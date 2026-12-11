@@ -20,7 +20,7 @@ def compile(
     example_inputs: torch.Tensor | Sequence[torch.Tensor],
     calibration_inputs: Iterable[Any],
     *,
-    hw_arch: str = "hailo10h",
+    hw_arch: str = "hailo8",
     quantizer: HailoQuantizer | None = None,
     output_path: str | os.PathLike | None = None,
     model_script: str | None = None,

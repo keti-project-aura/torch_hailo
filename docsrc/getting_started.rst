@@ -94,7 +94,7 @@ Batch size must be 1 with a static shape. Run calibration under
    example_inputs = (torch.randn(1, 3, 32, 32),)
    calibration = (torch.randn(1, 3, 32, 32) for _ in range(64))
 
-   hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo10h")
+   hailo_model = compile(model, example_inputs, calibration)  # hw_arch="hailo8" by default
    report = hailo_model.compare_to_reference(*example_inputs)
    print(report.max_abs_error, report.mean_abs_error)
 
