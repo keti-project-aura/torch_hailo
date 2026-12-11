@@ -27,29 +27,17 @@ This repository does not redistribute Hailo software. Installers (`*.run`), Data
 - A Hailo Dataflow Compiler (DFC) wheel from the [Hailo Developer Zone](https://hailo.ai/developer-zone/). `hailo_sdk_client` is not on PyPI
 - Compilation and `emulate()` work without a Hailo device. `forward()` needs HailoRT and a visible device
 
-Hailo-8 and Hailo-10H use different toolchains. Use the row that matches your device:
+Supported target: **Hailo-8** only. Hailo-10H is not supported.
 
-| Device | Compile (host) | Run (device) | Status |
-| --- | --- | --- | --- |
-| Hailo-8 | DFC 3.34 | HailoRT 4.24 | HEF verified on hardware (`hailortcli`) |
-| Hailo-10H | DFC 5.5 | HailoRT 5.5 | Compile and `emulate()` verified, no hardware test yet |
-
-DFC 5.5 cannot build a Hailo-8 HEF: its allocator fails with `unexpected/unsupported HW arch 8`, even with `allow_hailo8()`. HailoRT 5.5 drivers and firmware cover Hailo-10 only. For Hailo-8, use DFC 3.x on the host and the HailoRT 4.x `hailo8` branch on the device.
+| Compile (host) | Run (device) | Status |
+| --- | --- | --- |
+| DFC 3.34 | HailoRT 4.24 | Verified on hardware (ResNet18, `hailortcli`, `forward()`) |
 
 ## Install
 
-Install `torch_hailo` into the environment that holds your DFC. Both toolchains work with PyTorch 2.9.1 and `torchao==0.17.0`.
+Install `torch_hailo` into the environment that holds your DFC. It works with PyTorch 2.9.1 and `torchao==0.17.0`.
 
-**Hailo-10H.** Install the Hailo AI Software Suite so it creates `hailo_venv`, then install this package into it:
-
-```bash
-source /path/to/hailo_ai_sw_suite/hailo_venv/bin/activate
-pip install torchao==0.17.0
-pip install -e /path/to/torch_hailo
-python -m unittest tests.test_pt2e_flow
-```
-
-**Hailo-8.** Create a separate virtual environment for DFC 3.34. Clear `PYTHONPATH` first so other workspaces (for example ROS) do not leak into it. DFC 3.34 pins `numpy`, `onnx`, and `protobuf`, and `onnxscript` would otherwise upgrade them, so install with constraints:
+Create a virtual environment for DFC 3.34. Clear `PYTHONPATH` first so other workspaces (for example ROS) do not leak into it. DFC 3.34 pins `numpy`, `onnx`, and `protobuf`, and `onnxscript` would otherwise upgrade them, so install with constraints:
 
 ```bash
 python3.12 -m venv hailo_dfc3_venv && source hailo_dfc3_venv/bin/activate
@@ -89,7 +77,7 @@ model = Tiny().eval()
 example_inputs = (torch.randn(1, 3, 32, 32),)
 calibration = (torch.randn(1, 3, 32, 32) for _ in range(64))
 
-hailo_model = compile(model, example_inputs, calibration)  # hw_arch="hailo8" by default; "hailo10h" needs DFC 5.x
+hailo_model = compile(model, example_inputs, calibration)
 report = hailo_model.compare_to_reference(*example_inputs)
 print(report.max_abs_error, report.mean_abs_error)
 
@@ -108,18 +96,7 @@ with hailo_model.session():
 
 Activations are int8 per-tensor affine and weights are int8 symmetric. Pass a configured `HailoQuantizer` to `compile(..., quantizer=...)` to override the default. Use `set_module_name`, `set_module_type`, or `set_object_type` for selective quantization.
 
-### `hw_arch` (default `"hailo8"`)
-
-The default target is Hailo-8, built with DFC 3.x and run with HailoRT 4.24. Pass `hw_arch="hailo10h"` for Hailo-10H with DFC 5.x and HailoRT 5.x. The DFC installed on the host must match the architecture.
-
-```python
-hailo_model = compile(model, example_inputs, calibration)                      # Hailo-8
-hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo10h")  # Hailo-10H
-```
-
-`allow_hailo8()` is a Hailo model-script (`.alls`) command, not a `torch_hailo` Python API. DFC 5.x treats `hailo8` as a legacy architecture that must opt in with that command, while DFC 3.x rejects the command as unknown. This package asks the installed DFC (`HWArch.LEGACY_OPT_IN_HW_ARCHS`) and adds `allow_hailo8()` only when it is required, so you never pass it yourself. Even with the opt-in, DFC 5.5 stops at the allocator (see Prerequisites), so a Hailo-8 HEF needs DFC 3.x.
-
-Use `model_script=` only for other `.alls` commands (normalization, NMS, performance params, and so on).
+Pass `model_script=` for other Hailo model-script (`.alls`) commands, such as normalization, NMS, or performance parameters.
 
 ## Emulator
 
@@ -131,7 +108,7 @@ Use `model_script=` only for other `.alls` commands (normalization, NMS, perform
 
 ```bash
 # Compile host (DFC installed)
-python scripts/make_device_fixture.py --hw-arch hailo8 --out /tmp/fixture
+python scripts/make_device_fixture.py --out /tmp/fixture
 rsync -a /tmp/fixture/ device:~/fixture/
 
 # Device (HailoRT + torch + torch_hailo installed)
@@ -146,7 +123,7 @@ Without `TORCH_HAILO_FIXTURE`, `hailo_platform`, or a visible device, these test
 
 ```bash
 # Compile host
-python scripts/benchmark_torchvision.py build --model resnet18 --hw-arch hailo8 --data DATA --out /tmp/bench
+python scripts/benchmark_torchvision.py build --model resnet18 --data DATA --out /tmp/bench
 rsync -a /tmp/bench/ device:~/bench/
 
 # Device

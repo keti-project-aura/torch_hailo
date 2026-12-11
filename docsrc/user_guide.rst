@@ -24,7 +24,7 @@ Supported scope
 | Quantization | Static int8 PTQ only |
 | Dynamic shapes | Not supported |
 | Batch size | Fixed to 1 |
-| Default ``hw_arch`` | ``hailo8`` |
+| Target device | Hailo-8 (DFC 3.34, HailoRT 4.24) |
 
 Compilation
 -----------
@@ -32,7 +32,6 @@ Compilation
 Pass a ready example input tuple and a calibration iterable of the same shape.
 Optional keyword arguments:
 
-- ``hw_arch`` — Hailo architecture string (default ``hailo8``).
 - ``model_script`` — optional ALLS / model-script text loaded by the DFC.
 - ``quantizer`` — configured :class:`~torch_hailo.HailoQuantizer` (defaults to a
   global Hailo int8 config).
@@ -46,34 +45,8 @@ Optional keyword arguments:
        model,
        example_inputs,
        calibration,
-       hw_arch="hailo10h",  # needs DFC 5.x and a Hailo-10H device
        model_script="performance_param(compiler_optimization_level=max)",
    )
-
-Target architecture and ``allow_hailo8()``
-------------------------------------------
-
-The default target is Hailo-8 (``hw_arch="hailo8"``), built with DFC 3.x and run
-with HailoRT 4.24. Pass ``hw_arch="hailo10h"`` for Hailo-10H with DFC 5.x and
-HailoRT 5.x. The DFC installed on the host must match the architecture.
-
-.. code-block:: python
-
-   hailo_model = compile(model, example_inputs, calibration)                      # Hailo-8
-   hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo10h")  # Hailo-10H
-
-``allow_hailo8()`` is a Hailo model-script (``.alls``) command, not a Python
-API. DFC 5.x treats ``hailo8`` as a legacy architecture that must opt in with
-that command, while DFC 3.x rejects it as an unknown command. This package asks
-the installed DFC (``HWArch.LEGACY_OPT_IN_HW_ARCHS``) and adds the command only
-when it is required, so you never pass it yourself.
-
-Even with the opt-in, DFC 5.5 cannot build a Hailo-8 HEF: its allocator fails
-with ``unexpected/unsupported HW arch 8``. A Hailo-8 HEF needs DFC 3.x on the
-host and HailoRT 4.x on the device.
-
-Use ``model_script=`` only for other ``.alls`` commands (normalization, NMS,
-performance params, and so on).
 
 Inference
 ---------
@@ -121,10 +94,10 @@ copy the output directory to the device, then run ``device``:
 
 .. code-block:: bash
 
-   python scripts/benchmark_torchvision.py build --model resnet18 --hw-arch hailo8 --data DATA --out /tmp/bench
+   python scripts/benchmark_torchvision.py build --model resnet18 --data DATA --out /tmp/bench
    python scripts/benchmark_torchvision.py device --out ~/bench
 
-On Hailo-8 with ResNet18 and 1024 calibration samples, the device reached the
+On ResNet18 and 1024 calibration samples, the device reached the
 same top-1 as FP32 within sampling noise (argmax agreement 93% on 500 Imagenette
 images), 97% agreement with the emulator, and about 2,500 FPS for the HEF alone
 (``hailortcli benchmark``). ``forward()`` on a single image is slower because of
@@ -150,7 +123,7 @@ Version check
 
 :func:`torch_hailo.version.warn_if_untested_versions` emits warnings when the
 installed DFC / HailoRT / PyTorch / torchao major.minor versions are outside the
-tested set (DFC 3.34 or 5.5, HailoRT 4.24 or 5.5, torch 2.9, torchao 0.17). It
+tested set (DFC 3.34, HailoRT 4.24, torch 2.9, torchao 0.17). It
 runs automatically inside the DFC compiler path.
 
 Limits and pitfalls
@@ -158,7 +131,6 @@ Limits and pitfalls
 
 - Calibration must use ``torch.no_grad()``. ``torch.inference_mode()`` breaks
   observers.
-- Keep ONNX / DFC opset at 17 or below for DFC 5.5.
 - Rank-4 inputs are NCHW in PyTorch; DFC calibration is converted to NHWC.
 - ``layer_norm``, ``group_norm``, ``scaled_dot_product_attention``,
   ``embedding``, and ``native_multi_head_attention`` are rejected before

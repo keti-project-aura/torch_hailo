@@ -12,46 +12,27 @@ Prerequisites
 - Compilation and :meth:`~torch_hailo.HailoModel.emulate` work without a Hailo
   device. :meth:`~torch_hailo.HailoModel.forward` needs HailoRT and a visible device.
 
-Hailo-8 and Hailo-10H use different toolchains:
+The supported target is **Hailo-8** only. Hailo-10H is not supported.
 
 .. list-table::
    :header-rows: 1
 
-   * - Device
-     - Compile (host)
+   * - Compile (host)
      - Run (device)
      - Status
-   * - Hailo-8
-     - DFC 3.34
+   * - DFC 3.34
      - HailoRT 4.24
-     - HEF verified on hardware (``hailortcli``)
-   * - Hailo-10H
-     - DFC 5.5
-     - HailoRT 5.5
-     - Compile and ``emulate()`` verified, no hardware test yet
-
-DFC 5.5 cannot build a Hailo-8 HEF. Its allocator fails with
-``unexpected/unsupported HW arch 8`` even with ``allow_hailo8()``, and the
-HailoRT 5.5 driver and firmware cover Hailo-10 only.
+     - Verified on hardware (ResNet18, ``hailortcli``, ``forward()``)
 
 This repository does not redistribute Hailo installers, wheels, or drivers.
 
 Install
 -------
 
-Install ``torch-hailo`` into the environment that holds your DFC. Both
-toolchains work with PyTorch 2.9.1 and ``torchao==0.17.0``.
+Install ``torch-hailo`` into the environment that holds your DFC. It works
+with PyTorch 2.9.1 and ``torchao==0.17.0``.
 
-**Hailo-10H.** The suite creates ``hailo_venv``:
-
-.. code-block:: bash
-
-   source /path/to/hailo_ai_sw_suite/hailo_venv/bin/activate
-   pip install torchao==0.17.0
-   pip install -e /path/to/torch_hailo
-   python -m unittest tests.test_pt2e_flow
-
-**Hailo-8.** Create a separate environment for DFC 3.34. Clear ``PYTHONPATH``
+Create a virtual environment for DFC 3.34. Clear ``PYTHONPATH``
 so other workspaces do not leak into it. DFC 3.34 pins ``numpy``, ``onnx``, and
 ``protobuf``, so install the rest with constraints:
 
@@ -94,7 +75,7 @@ Batch size must be 1 with a static shape. Run calibration under
    example_inputs = (torch.randn(1, 3, 32, 32),)
    calibration = (torch.randn(1, 3, 32, 32) for _ in range(64))
 
-   hailo_model = compile(model, example_inputs, calibration)  # hw_arch="hailo8" by default
+   hailo_model = compile(model, example_inputs, calibration)
    report = hailo_model.compare_to_reference(*example_inputs)
    print(report.max_abs_error, report.mean_abs_error)
 
