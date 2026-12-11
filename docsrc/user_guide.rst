@@ -38,6 +38,8 @@ Optional keyword arguments:
 - ``compiler`` — inject a custom compiler (tests use a fake backend).
 - ``allow_unsupported_ops`` — skip the pre-check that rejects ops such as
   ``layer_norm`` and ``embedding``.
+- ``verbose`` — ``0``, ``1`` (default) or ``2``; see :ref:`output-and-logs`.
+- ``log_dir`` — folder that keeps the Hailo SDK log files.
 
 .. code-block:: python
 
@@ -47,6 +49,52 @@ Optional keyword arguments:
        calibration,
        model_script="performance_param(compiler_optimization_level=max)",
    )
+
+.. _output-and-logs:
+
+Output and log files
+~~~~~~~~~~~~~~~~~~~~
+
+The Hailo SDK prints hundreds of lines per compile and writes
+``hailo_sdk.client.log``, ``hailo_sdk.core.log`` and ``allocator.log`` into the
+working directory. ``compile()`` hides that by default. ``verbose`` selects how
+much you see:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``verbose``
+     - ``[torch_hailo]`` progress lines
+     - Hailo SDK console output
+     - Warnings and errors
+   * - ``0``
+     - none
+     - hidden
+     - shown
+   * - ``1`` (default)
+     - one line per step
+     - hidden
+     - shown
+   * - ``2``
+     - one line per step
+     - shown
+     - shown
+
+The setting covers the Hailo SDK and torch_hailo's own progress lines. It does
+not silence PyTorch or torchao warnings, or messages printed when those packages
+are imported.
+
+No log files are written unless you pass ``log_dir``, which keeps the SDK's log
+files in that folder. While compiling, the working directory is switched to a
+temporary folder and restored afterwards, because the SDK's native allocator
+writes into the current directory.
+
+If the SDK fails, the end of the hidden output (also at ``verbose=0``) is attached to the
+:class:`~torch_hailo.HailoCompilerError` message. Progress lines use the standard
+``logging`` logger ``"torch_hailo"``; when your application has set up no
+logging, they go to stderr. Output is captured at the file-descriptor level, so
+it is hidden for native code too, but the capture is process-wide and also
+swallows output of other threads while ``compile()`` runs.
 
 Inference
 ---------

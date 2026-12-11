@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -421,6 +423,38 @@ class DfcEmulatorTest(unittest.TestCase):
             self.assertTrue(torch.equal(batched[index : index + 1], single))
         report = hailo_model.compare_to_reference(frames)
         self.assertLess(report.mean_abs_error, 1.0)
+
+    def test_compile_is_quiet_and_leaves_no_files_by_default(self) -> None:
+        code = (
+            "import torch\n"
+            "from torch import nn\n"
+            "from torch_hailo import compile\n"
+            "model = nn.Sequential(nn.Conv2d(3, 4, 3), nn.ReLU()).eval()\n"
+            "example = (torch.randn(1, 3, 16, 16),)\n"
+            "compile(model, example, [torch.randn(1, 3, 16, 16) for _ in range(8)], hw_arch=%r)\n"
+        ).replace("%r", repr(_dfc_test_arch()))
+        source = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+        env = dict(os.environ, PYTHONPATH=source + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, "-c", code], cwd=directory, env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+            self.assertEqual(os.listdir(directory), [])
+        self.assertIn("[torch_hailo] Compiling the HEF", result.stderr)
+        self.assertLess(len(result.stdout.splitlines()) + len(result.stderr.splitlines()), 30)
+
+    def test_log_dir_keeps_sdk_logs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            log_dir = os.path.join(directory, "logs")
+            compile(
+                Tiny().eval(),
+                (torch.randn(1, 3, 16, 16),),
+                [torch.randn(1, 3, 16, 16) for _ in range(8)],
+                hw_arch=_dfc_test_arch(),
+                log_dir=log_dir,
+            )
+            self.assertTrue(os.listdir(log_dir))
 
 
 if __name__ == "__main__":

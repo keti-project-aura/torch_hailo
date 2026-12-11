@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `verbose` (`0` quiet, `1` default, `2` show SDK output) and `log_dir` options on
+  `compile()` and `lower_to_hailo()`. By default the Hailo SDK's console output is
+  hidden, one `[torch_hailo]` line is logged per step, and no log files are written.
+- `HailoCompilerError`, which carries the end of the hidden SDK output when the SDK fails.
+
+### Changed
+
+- Version checks read package metadata instead of importing the Hailo SDK, so
+  importing it no longer creates log files in the working directory.
+
 ## [0.1.0] - 2026-12-12
 
 First tagged version. Supported target: Hailo-8 with DFC 3.34 and HailoRT 4.24.

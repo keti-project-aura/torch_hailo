@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import tempfile
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -14,6 +15,7 @@ import onnx
 import torch
 from torch.fx import GraphModule
 
+from torch_hailo._logs import DEFAULT_VERBOSITY, check_verbosity, progress, sdk_session
 from torch_hailo.quantizer import HailoQuantizer
 from torch_hailo.version import warn_if_untested_versions
 
@@ -42,6 +44,8 @@ class HailoCompileRequest:
     output_names: list[str]
     input_shapes: dict[str, list[int]]
     model_script: str | None = None
+    verbose: int = DEFAULT_VERBOSITY
+    log_dir: str | None = None
 
 
 @dataclass
@@ -65,16 +69,23 @@ class HailoDFCCompiler:
 
     def compile(self, request: HailoCompileRequest) -> CompileResult:
         warn_if_untested_versions()
-        try:
-            from hailo_sdk_client import ClientRunner
-        except ImportError as exc:
-            raise ImportError(
-                "Hailo Dataflow Compiler (hailo_sdk_client) is not installed. "
-                "Install the Hailo Developer Zone DFC wheel on an x86_64 Linux "
-                "compile host, then call lower_to_hailo again. The convert_pt2e "
-                "reference model can be evaluated on CPU without the DFC."
-            ) from exc
+        # The import runs inside the session too: the SDK creates log files when it loads.
+        with sdk_session(request.verbose, request.log_dir):
+            try:
+                from hailo_sdk_client import ClientRunner
+            except ImportError as exc:
+                raise ImportError(
+                    "Hailo Dataflow Compiler (hailo_sdk_client) is not installed. "
+                    "Install the Hailo Developer Zone DFC wheel on an x86_64 Linux "
+                    "compile host, then call lower_to_hailo again. The convert_pt2e "
+                    "reference model can be evaluated on CPU without the DFC."
+                ) from exc
+            return self._compile(request, ClientRunner)
 
+    def _compile(self, request: HailoCompileRequest, ClientRunner) -> CompileResult:  # noqa: N803
+        started = time.perf_counter()
+        verbose = request.verbose
+        progress(verbose, "Translating the ONNX model for %s", request.hw_arch)
         runner = ClientRunner(hw_arch=request.hw_arch)
         translate_kwargs = {}
         if request.input_shapes:
@@ -92,7 +103,9 @@ class HailoDFCCompiler:
         if model_script:
             runner.load_model_script(model_script)
         calibration = _calibration_for_optimize(request.calibration)
+        progress(verbose, "Optimizing with %d calibration samples", _sample_count(request.calibration))
         runner.optimize(calibration)
+        progress(verbose, "Compiling the HEF")
         compiled = runner.compile()
         hef = _as_hef_bytes(compiled)
         har: bytes | None = None
@@ -101,6 +114,7 @@ class HailoDFCCompiler:
             runner.save_har(har_path)
             with open(har_path, "rb") as har_file:
                 har = har_file.read()
+        progress(verbose, "Compiled in %.0fs, HEF %.2f MB", time.perf_counter() - started, len(hef) / 1e6)
         return CompileResult(hef=hef, har=har)
 
 
@@ -271,27 +285,31 @@ class HailoModel(torch.nn.Module):
                 "Hailo Dataflow Compiler so save_har can capture quantized state."
             )
         warn_if_untested_versions()
-        try:
-            from hailo_sdk_client import ClientRunner, InferenceContext
-        except ImportError as exc:
-            raise ImportError(
-                "emulate() requires hailo_sdk_client from the Hailo Dataflow Compiler."
-            ) from exc
-
         runner = self._emulator_runner
         if runner is None:
             # Loading a HAR takes seconds, so keep the runner for later calls.
-            with tempfile.TemporaryDirectory(prefix="torch_hailo_emu_") as directory:
-                har_path = os.path.join(directory, _HAR_NAME)
-                with open(har_path, "wb") as har_file:
-                    har_file.write(self.har)
-                runner = ClientRunner(hw_arch=self.hw_arch)
-                runner.load_har(har_path)
+            with sdk_session(DEFAULT_VERBOSITY):
+                runner = self._load_emulator_runner()
             self._emulator_runner = runner
+        from hailo_sdk_client import InferenceContext
+
         feed = _emulator_feed(args, self.input_names)
         with runner.infer_context(InferenceContext.SDK_QUANTIZED) as ctx:
             result = runner.infer(ctx, feed, batch_size=1)
         return _emulator_outputs(result, args[0].device, self.output_shapes)
+
+    def _load_emulator_runner(self) -> Any:
+        try:
+            from hailo_sdk_client import ClientRunner
+        except ImportError as exc:
+            raise ImportError("emulate() requires hailo_sdk_client from the Hailo Dataflow Compiler.") from exc
+        with tempfile.TemporaryDirectory(prefix="torch_hailo_emu_") as directory:
+            har_path = os.path.join(directory, _HAR_NAME)
+            with open(har_path, "wb") as har_file:
+                har_file.write(self.har)
+            runner = ClientRunner(hw_arch=self.hw_arch)
+            runner.load_har(har_path)
+        return runner
 
     def compare_to_reference(self, *args: torch.Tensor, **kwargs: torch.Tensor) -> AccuracyReport:
         """Compare the CPU ``convert_pt2e`` reference against ``emulate``."""
@@ -418,8 +436,15 @@ def lower_to_hailo(
     calibration_data: np.ndarray | Mapping[str, np.ndarray] | None = None,
     allow_unsupported_ops: bool = False,
     compiler: HailoCompiler | None = None,
+    verbose: int = DEFAULT_VERBOSITY,
+    log_dir: str | os.PathLike | None = None,
 ) -> HailoModel:
     """Lower a ``convert_pt2e`` model to a Hailo HEF.
+
+    ``verbose`` is ``0``, ``1`` or ``2``: ``1`` (default) hides the Hailo SDK's own
+    output and logs one line per step, ``2`` also shows the SDK output, ``0`` logs
+    no progress lines. ``log_dir`` keeps the SDK log files in that folder; without
+    it no log files are written.
 
     ``example_inputs`` must use the same static shape passed to ``torch.export``,
     with batch size 1. Calibration samples accumulate on ``quantizer`` when the
@@ -427,6 +452,7 @@ def lower_to_hailo(
     representative data.
     """
 
+    check_verbosity(verbose)
     if not isinstance(quantizer, HailoQuantizer):
         raise TypeError("quantizer must be the HailoQuantizer instance passed to prepare_pt2e.")
     if quantizer.float_model is None:
@@ -481,6 +507,8 @@ def lower_to_hailo(
             output_names=output_names,
             input_shapes=input_shapes,
             model_script=model_script,
+            verbose=verbose,
+            log_dir=os.fspath(log_dir) if log_dir is not None else None,
         )
         backend = compiler if compiler is not None else HailoDFCCompiler()
         result = _normalize_compile_result(backend.compile(request))
@@ -761,11 +789,15 @@ def _with_calibset_size(model_script: str, calibration: Mapping[str, np.ndarray]
 
     if "calibset_size" in model_script or "model_optimization_config(calibration" in model_script:
         return model_script
-    count = min((len(array) for array in calibration.values()), default=0)
+    count = _sample_count(calibration)
     if count <= _DFC_DEFAULT_CALIBSET_SIZE:
         return model_script
     line = f"model_optimization_config(calibration, calibset_size={count})\n"
     return model_script + ("" if not model_script or model_script.endswith("\n") else "\n") + line
+
+
+def _sample_count(calibration: Mapping[str, np.ndarray]) -> int:
+    return min((len(array) for array in calibration.values()), default=0)
 
 
 def _calibration_for_optimize(calibration: Mapping[str, np.ndarray]) -> np.ndarray | dict[str, np.ndarray]:

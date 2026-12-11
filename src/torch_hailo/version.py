@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.metadata
+import sys
 import warnings
 
 # Tested (major, minor) versions per package. A package may list several
@@ -17,6 +19,24 @@ _EXPECTED: dict[str, tuple[tuple[int, int], ...]] = {
     "torch": ((2, 9),),
     "torchao": ((0, 17),),
 }
+
+# Distribution names, so versions are read without importing a Hailo SDK package.
+# Importing hailo_sdk_client is slow, loud, and writes log files into the working directory.
+_DISTRIBUTIONS: dict[str, tuple[str, ...]] = {
+    "hailo_sdk_client": ("hailo_dataflow_compiler", "hailo-dataflow-compiler"),
+    "hailo_platform": ("hailort", "hailo_platform"),
+}
+
+
+def _installed_version(name: str) -> str | None:
+    for distribution in _DISTRIBUTIONS.get(name, (name,)):
+        try:
+            return importlib.metadata.version(distribution)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    module = sys.modules.get(name)
+    raw = getattr(module, "__version__", None)
+    return str(raw) if raw is not None else None
 
 
 def _major_minor(version: str) -> tuple[int, int] | None:
@@ -34,11 +54,7 @@ def warn_if_untested_versions() -> list[str]:
 
     messages: list[str] = []
     for name, expected in _EXPECTED.items():
-        try:
-            module = __import__(name)
-        except ImportError:
-            continue
-        raw = getattr(module, "__version__", None)
+        raw = _installed_version(name)
         if raw is None:
             continue
         actual = _major_minor(str(raw))

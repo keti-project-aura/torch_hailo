@@ -29,6 +29,8 @@ Compile
    :members:
    :no-undoc-members:
 
+.. autoexception:: torch_hailo.HailoCompilerError
+
 Lowering and runtime
 --------------------
 
