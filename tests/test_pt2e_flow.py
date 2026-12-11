@@ -408,6 +408,20 @@ class DfcEmulatorTest(unittest.TestCase):
         self.assertGreaterEqual(report.max_abs_error, 0.0)
         self.assertLess(report.mean_abs_error, 1.0)
 
+    def test_emulate_accepts_a_batch_of_frames(self) -> None:
+        torch.manual_seed(0)
+        example = (torch.randn(1, 3, 16, 16),)
+        calibration = [torch.randn(1, 3, 16, 16) for _ in range(8)]
+        hailo_model = compile(Tiny().eval(), example, calibration, hw_arch=_dfc_test_arch())
+        frames = torch.randn(3, 3, 16, 16)
+        batched = hailo_model.emulate(frames)
+        self.assertEqual(batched.shape[0], 3)
+        for index in range(3):
+            single = hailo_model.emulate(frames[index : index + 1])
+            self.assertTrue(torch.equal(batched[index : index + 1], single))
+        report = hailo_model.compare_to_reference(frames)
+        self.assertLess(report.mean_abs_error, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -164,7 +164,8 @@ def device(args: argparse.Namespace) -> None:
     data = np.load(os.path.join(args.out, "eval.npz"))
     images, labels, fp32 = data["images"], data["labels"], data["fp32"]
     model = HailoModel.load(os.path.join(args.out, "model"))
-    inputs = [normalize(images[i : i + 1]) for i in range(len(images))]
+    step = args.batch
+    inputs = [normalize(images[i : i + step]) for i in range(0, len(images), step)]
 
     logits = []
     with model.session():
@@ -172,15 +173,16 @@ def device(args: argparse.Namespace) -> None:
             model(x)
         started = time.perf_counter()
         for x in inputs:
-            logits.append(model(x).numpy()[0])
+            logits.append(model(x).numpy())
         elapsed = time.perf_counter() - started
-    logits = np.stack(logits)
+    logits = np.concatenate(logits)
 
     idx = data["emulate_idx"]
     count = len(idx)
     results = {
         "model": os.path.basename(os.path.normpath(args.out)),
         "hw_arch": model.hw_arch,
+        "batch": step,
         "eval_images": len(images),
         "device": metrics(logits, labels, fp32),
         "fp32": metrics(fp32, labels, fp32),
@@ -212,6 +214,7 @@ def main() -> None:
 
     device_parser = sub.add_parser("device", help="Run the saved model on the Hailo device.")
     device_parser.add_argument("--out", required=True, help="Directory written by the build stage.")
+    device_parser.add_argument("--batch", type=int, default=1, help="Frames per forward() call.")
     device_parser.set_defaults(func=device)
 
     args = parser.parse_args()

@@ -240,15 +240,30 @@ class HailoModel(torch.nn.Module):
             self._session = None
 
     def forward(self, *args: torch.Tensor, **kwargs: torch.Tensor) -> torch.Tensor | tuple[torch.Tensor, ...]:
+        """Run on the device. Inputs may carry ``N >= 1`` frames on the first axis.
+
+        The HEF is compiled for single frames; ``N`` frames are streamed through
+        the NPU pipeline in one call, which raises throughput. Every input must
+        use the same ``N``, and outputs come back with ``N`` on the first axis.
+        """
+
         self._check_inputs(args, kwargs)
         if self._session is not None:
             return self._session.infer(args)
         return _infer_once(self, args)
 
     def emulate(self, *args: torch.Tensor, **kwargs: torch.Tensor) -> torch.Tensor | tuple[torch.Tensor, ...]:
-        """Run the quantized model on the DFC host emulator."""
+        """Run the quantized model on the DFC host emulator.
 
-        self._check_inputs(args, kwargs)
+        Inputs may carry ``N >= 1`` frames on the first axis; frames are emulated
+        one at a time and stacked.
+        """
+
+        batch = self._check_inputs(args, kwargs)
+        if batch > 1:
+            return _stack_outputs(
+                [self.emulate(*[tensor[i : i + 1] for tensor in args]) for i in range(batch)]
+            )
         if self.har is None:
             raise RuntimeError(
                 "No HAR is attached to this HailoModel. Recompile with the "
@@ -280,14 +295,20 @@ class HailoModel(torch.nn.Module):
     def compare_to_reference(self, *args: torch.Tensor, **kwargs: torch.Tensor) -> AccuracyReport:
         """Compare the CPU ``convert_pt2e`` reference against ``emulate``."""
 
-        self._check_inputs(args, kwargs)
+        batch = self._check_inputs(args, kwargs)
         if self.reference_model is None:
             raise RuntimeError(
                 "No reference_model is attached. compare_to_reference needs the "
                 "convert_pt2e GraphModule from the compile process."
             )
         with torch.no_grad():
-            reference = self.reference_model(*[tensor.detach().cpu() for tensor in args])
+            # The reference graph was exported for one frame, so run frame by frame.
+            reference = _stack_outputs(
+                [
+                    self.reference_model(*[tensor[i : i + 1].detach().cpu() for tensor in args])
+                    for i in range(batch)
+                ]
+            )
         emulated = self.emulate(*args)
         ref_tensors = reference if isinstance(reference, tuple) else (reference,)
         emu_tensors = emulated if isinstance(emulated, tuple) else (emulated,)
@@ -304,13 +325,16 @@ class HailoModel(torch.nn.Module):
             mean_abs_error=float(stacked.mean().item()),
         )
 
-    def _check_inputs(self, args: Sequence[torch.Tensor], kwargs: Mapping[str, torch.Tensor]) -> None:
+    def _check_inputs(self, args: Sequence[torch.Tensor], kwargs: Mapping[str, torch.Tensor]) -> int:
+        """Validate the call and return the number of frames ``N`` on the first axis."""
+
         if kwargs:
             raise TypeError("HailoModel accepts positional arguments only.")
         if len(args) != len(self.input_names):
             raise TypeError(
                 f"Expected {len(self.input_names)} inputs, got {len(args)}."
             )
+        return _batch_size(args)
 
 
 class _DeviceSession:
@@ -366,7 +390,10 @@ class _DeviceSession:
         feeds = _feeds_for_vstreams(args, self.model.input_names, self._input_infos)
         result = self._pipeline.infer(feeds)
         outputs = _outputs_from_result(
-            result, self._output_infos, args[0].device, self.model.output_shapes
+            result,
+            self._output_infos,
+            args[0].device,
+            _batched_shapes(self.model.output_shapes, _batch_size(args)),
         )
         if len(outputs) == 1:
             return outputs[0]
@@ -838,6 +865,47 @@ def _outputs_from_result(
         array = _match_output_shape(array, shapes[index], channels_last=False)
         tensors.append(torch.from_numpy(np.ascontiguousarray(array)).to(device))
     return tensors
+
+
+def _batch_size(args: Sequence[torch.Tensor]) -> int:
+    """Return the shared first-axis size ``N`` of the inputs, which must be at least 1."""
+
+    sizes = set()
+    for tensor in args:
+        if tensor.ndim == 0 or tensor.shape[0] < 1:
+            raise ValueError(
+                f"Inputs need a leading frame axis of at least 1, got shape {tuple(tensor.shape)}."
+            )
+        sizes.add(int(tensor.shape[0]))
+    if len(sizes) > 1:
+        raise ValueError(f"All inputs must have the same number of frames, got {sorted(sizes)}.")
+    return sizes.pop() if sizes else 1
+
+
+def _batched_shapes(
+    output_shapes: Sequence[Sequence[int]] | None, batch: int
+) -> list[tuple[int, ...]] | None:
+    """Scale the recorded single-frame output shapes to ``batch`` frames."""
+
+    if output_shapes is None or batch == 1:
+        return None if output_shapes is None else [tuple(shape) for shape in output_shapes]
+    scaled = []
+    for shape in output_shapes:
+        if not shape or shape[0] != 1:
+            raise ValueError(
+                f"Output shape {tuple(shape)} has no leading frame axis of 1, so a batch of "
+                f"{batch} frames cannot be reshaped. Run one frame at a time."
+            )
+        scaled.append((batch,) + tuple(shape[1:]))
+    return scaled
+
+
+def _stack_outputs(results: Sequence[Any]) -> torch.Tensor | tuple[torch.Tensor, ...]:
+    """Concatenate per-frame results along the first axis."""
+
+    if not isinstance(results[0], tuple):
+        return torch.cat(list(results), dim=0)
+    return tuple(torch.cat([result[i] for result in results], dim=0) for i in range(len(results[0])))
 
 
 def _shapes_for(output_shapes: Sequence[Sequence[int]] | None, count: int) -> list[tuple[int, ...] | None]:

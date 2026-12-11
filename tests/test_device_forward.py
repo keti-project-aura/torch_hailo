@@ -64,6 +64,16 @@ class DeviceForwardTest(unittest.TestCase):
         self._assert_matches_host(first)
         self.assertTrue(torch.equal(first, second))
 
+    def test_batched_forward_matches_single_frames(self) -> None:
+        frames = torch.cat([self.x, self.x.flip(-1), self.x * 0.5, -self.x])
+        with self.model.session():
+            batched = self.model(frames)
+            singles = torch.cat([self.model(frames[i : i + 1]) for i in range(len(frames))])
+        self.assertEqual(batched.shape[0], len(frames))
+        # Frame order is preserved and batching does not change the numbers.
+        self.assertLess((batched - singles).abs().max().item(), 1e-6)
+        self.assertFalse(torch.equal(batched[0], batched[1]))
+
     def test_session_cannot_be_nested(self) -> None:
         with self.model.session():
             with self.assertRaises(RuntimeError):

@@ -13,6 +13,9 @@ import torch
 
 from torch_hailo.lower import (
     _align_layout,
+    _batch_size,
+    _batched_shapes,
+    _stack_outputs,
     _emulator_outputs,
     _feeds_for_vstreams,
     _match_output_shape,
@@ -86,6 +89,61 @@ class FeedsAndOutputsTest(unittest.TestCase):
         (out,) = _outputs_from_result({"net/fc": frame}, [info], torch.device("cpu"), [(1, 10)])
         self.assertEqual(tuple(out.shape), (1, 10))
         np.testing.assert_array_equal(out.numpy().ravel(), np.arange(10))
+
+
+class BatchTest(unittest.TestCase):
+    def test_batch_size_is_the_shared_first_axis(self) -> None:
+        self.assertEqual(_batch_size([torch.zeros(1, 3, 4, 4)]), 1)
+        self.assertEqual(_batch_size([torch.zeros(8, 3, 4, 4), torch.zeros(8, 5)]), 8)
+
+    def test_mismatched_or_empty_batches_are_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "same number of frames"):
+            _batch_size([torch.zeros(2, 3), torch.zeros(3, 3)])
+        with self.assertRaisesRegex(ValueError, "leading frame axis"):
+            _batch_size([torch.zeros(0, 3)])
+        with self.assertRaisesRegex(ValueError, "leading frame axis"):
+            _batch_size([torch.tensor(1.0)])
+
+    def test_output_shapes_scale_with_the_batch(self) -> None:
+        self.assertEqual(_batched_shapes([(1, 10), (1, 4, 2, 2)], 1), [(1, 10), (1, 4, 2, 2)])
+        self.assertEqual(_batched_shapes([(1, 10), (1, 4, 2, 2)], 8), [(8, 10), (8, 4, 2, 2)])
+        self.assertIsNone(_batched_shapes(None, 8))
+
+    def test_output_without_a_frame_axis_cannot_be_batched(self) -> None:
+        self.assertEqual(_batched_shapes([(10,)], 1), [(10,)])
+        with self.assertRaisesRegex(ValueError, "no leading frame axis"):
+            _batched_shapes([(10,)], 4)
+
+    def test_frames_are_transposed_in_order(self) -> None:
+        frames = np.arange(4 * 3 * 2 * 5, dtype=np.float32).reshape(4, 3, 2, 5)
+        info = _info("net/input", (2, 5, 3))
+        out = _align_layout(frames, info)
+        self.assertEqual(out.shape, (4, 2, 5, 3))
+        for index in range(4):
+            np.testing.assert_array_equal(out[index], frames[index].transpose(1, 2, 0))
+
+    def test_device_outputs_keep_frame_order(self) -> None:
+        logits = np.arange(8 * 10, dtype=np.float32).reshape(8, 1, 1, 10)
+        (out,) = _outputs_from_result(
+            {"net/fc": logits}, [_info("net/fc", (1, 1, 10))], torch.device("cpu"), [(8, 10)]
+        )
+        self.assertEqual(tuple(out.shape), (8, 10))
+        np.testing.assert_array_equal(out.numpy(), np.arange(80, dtype=np.float32).reshape(8, 10))
+
+    def test_batched_feature_maps_become_nchw(self) -> None:
+        nhwc = np.arange(3 * 4 * 5 * 2, dtype=np.float32).reshape(3, 4, 5, 2)
+        (out,) = _outputs_from_result(
+            {"net/out": nhwc}, [_info("net/out", (4, 5, 2))], torch.device("cpu"), [(3, 2, 4, 5)]
+        )
+        self.assertEqual(tuple(out.shape), (3, 2, 4, 5))
+        np.testing.assert_array_equal(out[1, 1].numpy(), nhwc[1, :, :, 1])
+
+    def test_stack_outputs_for_single_and_multiple_outputs(self) -> None:
+        single = _stack_outputs([torch.zeros(1, 4), torch.ones(1, 4)])
+        self.assertEqual(tuple(single.shape), (2, 4))
+        pair = _stack_outputs([(torch.zeros(1, 4), torch.zeros(1, 2)), (torch.ones(1, 4), torch.ones(1, 2))])
+        self.assertEqual([tuple(t.shape) for t in pair], [(2, 4), (2, 2)])
+        self.assertEqual(pair[0][1].sum().item(), 4)
 
 
 class MatchOutputShapeTest(unittest.TestCase):

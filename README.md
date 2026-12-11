@@ -54,7 +54,7 @@ For the device side (driver, firmware, HailoRT 4.24 and `pyhailort`), build the 
 
 ## Example
 
-Batch size must be 1 with a static shape. Calibrate under `torch.no_grad()`, not `torch.inference_mode()`. With fewer than 1024 calibration samples the DFC may drop the optimization level.
+Compile with a static shape and batch size 1. Calibrate under `torch.no_grad()`, not `torch.inference_mode()`. With fewer than 1024 calibration samples the DFC may drop the optimization level.
 
 ```python
 import torch
@@ -92,7 +92,11 @@ On a device:
 ```python
 with hailo_model.session():
     out = hailo_model(*example_inputs)
+    frames = torch.randn(16, 3, 32, 32)  # N frames on the first axis
+    outs = hailo_model(frames)           # shape (16, ...)
 ```
+
+The HEF is compiled for single frames, but `forward()` accepts `N` frames on the first axis and streams them through the NPU in one call. On ResNet18 (Hailo-8, Raspberry Pi 5) this raised throughput from about 400 to 880 FPS at `N=16`, with identical outputs. `emulate()` also accepts `N` frames but runs them one at a time.
 
 Activations are int8 per-tensor affine and weights are int8 symmetric. Pass a configured `HailoQuantizer` to `compile(..., quantizer=...)` to override the default. Use `set_module_name`, `set_module_type`, or `set_object_type` for selective quantization.
 
@@ -134,6 +138,6 @@ The DFC without a GPU uses optimization level 0 and only 64 calibration entries 
 
 ## Limits
 
-- Batch size 1 and the same static shape used for `torch.export`
+- Compile with batch size 1 and the static shape used for `torch.export`; at run time `forward()` and `emulate()` take `N >= 1` frames of that shape on the first axis, and every input must use the same `N`
 - Rank-4 inputs are NCHW in PyTorch; DFC calibration is converted to NHWC
 - `layer_norm`, `group_norm`, `scaled_dot_product_attention`, `embedding`, and `native_multi_head_attention` are rejected before compile

@@ -50,7 +50,7 @@ so other workspaces do not leak into it. DFC 3.34 pins ``numpy``, ``onnx``, and
 Quick start
 -----------
 
-Batch size must be 1 with a static shape. Run calibration under
+Compile with a static shape and batch size 1. Run calibration under
 ``torch.no_grad()``, not ``torch.inference_mode()``.
 
 .. code-block:: python
@@ -88,6 +88,8 @@ On a device, keep the runtime session open for repeated calls:
 
    with hailo_model.session():
        out = hailo_model(*example_inputs)
+       frames = torch.randn(16, 3, 32, 32)  # N frames on the first axis
+       outs = hailo_model(frames)           # shape (16, ...)
 
 Build this documentation
 ------------------------

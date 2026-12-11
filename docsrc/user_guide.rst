@@ -23,7 +23,7 @@ Supported scope
 | Graph | Full graph to one HEF |
 | Quantization | Static int8 PTQ only |
 | Dynamic shapes | Not supported |
-| Batch size | Fixed to 1 |
+| Batch size | Compiled for 1; ``forward()`` and ``emulate()`` accept ``N`` frames |
 | Target device | Hailo-8 (DFC 3.34, HailoRT 4.24) |
 
 Compilation
@@ -74,6 +74,26 @@ Outputs of :meth:`~torch_hailo.HailoModel.forward` and
 :meth:`~torch_hailo.HailoModel.emulate` are reshaped to the shapes the PyTorch
 model returned, for example ``(1, 1000)`` for a classifier, so they can be
 compared directly with the reference.
+
+Batched frames
+--------------
+
+The HEF is compiled for single frames (batch 1), but
+:meth:`~torch_hailo.HailoModel.forward` accepts ``N`` frames on the first axis
+and streams them through the NPU in one call. Every input must use the same
+``N``, and each output comes back with ``N`` on the first axis. Frame order is
+preserved and the numbers match single-frame calls. Outputs whose recorded shape
+has no leading axis of 1 cannot be batched and raise an error.
+
+.. code-block:: python
+
+   with hailo_model.session():
+       outs = hailo_model(torch.randn(16, 3, 32, 32))  # shape (16, ...)
+
+On ResNet18 (Hailo-8 on a Raspberry Pi 5) ``forward()`` went from about 400 FPS
+at ``N=1`` to 745 FPS at ``N=4`` and 880 FPS at ``N=16``.
+:meth:`~torch_hailo.HailoModel.emulate` accepts ``N`` frames but emulates them
+one at a time.
 
 Calibration set size
 --------------------
