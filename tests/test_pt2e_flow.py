@@ -233,6 +233,41 @@ class Pt2eFlowTest(unittest.TestCase):
             model.save(directory)
             self.assertEqual(HailoModel.load(directory).output_shapes, [(1, 10)])
 
+    def test_optimization_level_prepends_the_flavor_command(self) -> None:
+        example = (torch.randn(1, 3, 16, 16),)
+        calibration = [torch.randn(1, 3, 16, 16) for _ in range(2)]
+        for script, expected in (
+            (None, "model_optimization_flavor(optimization_level=1)\n"),
+            (
+                "performance_param(compiler_optimization_level=max)",
+                "model_optimization_flavor(optimization_level=1)\nperformance_param",
+            ),
+        ):
+            compiler = FakeCompiler()
+            compile(Tiny().eval(), example, calibration, optimization_level=1, model_script=script, compiler=compiler)
+            self.assertTrue(compiler.request.model_script.startswith(expected))
+
+    def test_optimization_level_is_not_added_by_default(self) -> None:
+        compiler = FakeCompiler()
+        compile(Tiny().eval(), (torch.randn(1, 3, 16, 16),), [torch.randn(1, 3, 16, 16)], compiler=compiler)
+        self.assertIsNone(compiler.request.model_script)
+
+    def test_optimization_level_rejects_bad_values_and_conflicts(self) -> None:
+        example = (torch.randn(1, 3, 16, 16),)
+        calibration = [torch.randn(1, 3, 16, 16)]
+        for level in (5, -1, 1.5, True, "1"):
+            with self.subTest(level=level), self.assertRaises(ValueError):
+                compile(Tiny().eval(), example, calibration, optimization_level=level, compiler=FakeCompiler())
+        with self.assertRaises(ValueError):
+            compile(
+                Tiny().eval(),
+                example,
+                calibration,
+                optimization_level=1,
+                model_script="model_optimization_flavor(optimization_level=2)",
+                compiler=FakeCompiler(),
+            )
+
     def test_default_target_is_hailo8(self) -> None:
         torch.manual_seed(0)
         example = (torch.randn(1, 3, 16, 16),)

@@ -104,7 +104,14 @@ def build(args: argparse.Namespace) -> None:
     example = (normalize(eval_images[:1]),)
     calibration = (normalize(calib_images[i : i + 1]) for i in range(len(calib_images)))
     started = time.perf_counter()
-    hailo_model = compile(model, example, calibration, hw_arch=args.hw_arch, net_name=args.model)
+    hailo_model = compile(
+        model,
+        example,
+        calibration,
+        hw_arch=args.hw_arch,
+        net_name=args.model,
+        model_script=args.model_script,
+    )
     compile_seconds = time.perf_counter() - started
     hailo_model.save(os.path.join(args.out, "model"))
     print(f"compiled in {compile_seconds:.0f}s, HEF {len(hailo_model.hef) / 1e6:.2f} MB")
@@ -141,6 +148,7 @@ def build(args: argparse.Namespace) -> None:
     results = {
         "model": args.model,
         "hw_arch": args.hw_arch,
+        "model_script": args.model_script,
         "calibration_samples": hailo_model.diagnostics.get("calibration_samples"),
         "compile_seconds": compile_seconds,
         "hef_mb": len(hailo_model.hef) / 1e6,
@@ -205,6 +213,11 @@ def main() -> None:
     build_parser = sub.add_parser("build", help="Compile and score on the compile host.")
     build_parser.add_argument("--model", default="resnet18")
     build_parser.add_argument("--hw-arch", default="hailo8")
+    build_parser.add_argument(
+        "--model-script",
+        default=None,
+        help='DFC model script, for example "model_optimization_flavor(optimization_level=1)".',
+    )
     build_parser.add_argument("--data", required=True, help="Imagenette root (contains train/ and val/).")
     build_parser.add_argument("--out", required=True)
     build_parser.add_argument("--calib-per-class", type=int, default=103, help="103 x 10 classes is about 1024.")

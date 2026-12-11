@@ -11,7 +11,14 @@ All notable changes to this project are documented here. The format follows
 - `verbose` (`0` quiet, `1` default, `2` show SDK output) and `log_dir` options on
   `compile()` and `lower_to_hailo()`. By default the Hailo SDK's console output is
   hidden, one `[torch_hailo]` line is logged per step, and no log files are written.
+- `optimization_level` (0 to 4) on `compile()` and `lower_to_hailo()` to raise the DFC's
+  quantization effort, which fixes much of the accuracy loss on MobileNetV2-type models.
 - `HailoCompilerError`, which carries the end of the hidden SDK output when the SDK fails.
+
+### Documentation
+
+- Tested models table: eight torchvision classifiers on Hailo-8 with accuracy and speed, and what limits each.
+- `scripts/benchmark_torchvision.py build` accepts `--model-script`.
 
 ### Changed
 

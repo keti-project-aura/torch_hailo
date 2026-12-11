@@ -438,8 +438,14 @@ def lower_to_hailo(
     compiler: HailoCompiler | None = None,
     verbose: int = DEFAULT_VERBOSITY,
     log_dir: str | os.PathLike | None = None,
+    optimization_level: int | None = None,
 ) -> HailoModel:
     """Lower a ``convert_pt2e`` model to a Hailo HEF.
+
+    ``optimization_level`` (0 to 4) sets the DFC's quantization effort through
+    ``model_optimization_flavor``. Without it the DFC picks level 0 on a machine
+    without a GPU. Level 1 runs on a CPU, takes several times longer, and can
+    recover most of the accuracy lost at level 0 on some models.
 
     ``verbose`` is ``0``, ``1`` or ``2``: ``1`` (default) hides the Hailo SDK's own
     output and logs one line per step, ``2`` also shows the SDK output, ``0`` logs
@@ -453,6 +459,7 @@ def lower_to_hailo(
     """
 
     check_verbosity(verbose)
+    model_script = _with_optimization_level(model_script, optimization_level)
     if not isinstance(quantizer, HailoQuantizer):
         raise TypeError("quantizer must be the HailoQuantizer instance passed to prepare_pt2e.")
     if quantizer.float_model is None:
@@ -777,6 +784,20 @@ def _default_opset(model: onnx.ModelProto) -> int | None:
 
 
 _DFC_DEFAULT_CALIBSET_SIZE = 64
+
+
+def _with_optimization_level(model_script: str | None, level: int | None) -> str | None:
+    if level is None:
+        return model_script
+    if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 4:
+        raise ValueError(f"optimization_level must be an integer from 0 to 4, got {level!r}.")
+    script = model_script or ""
+    if "model_optimization_flavor" in script:
+        raise ValueError(
+            "optimization_level conflicts with model_optimization_flavor in model_script; set only one."
+        )
+    line = f"model_optimization_flavor(optimization_level={level})\n"
+    return line + script
 
 
 def _with_calibset_size(model_script: str, calibration: Mapping[str, np.ndarray]) -> str:

@@ -128,6 +128,7 @@ Without `TORCH_HAILO_FIXTURE`, `hailo_platform`, or a visible device, these test
 ```bash
 # Compile host
 python scripts/benchmark_torchvision.py build --model resnet18 --data DATA --out /tmp/bench
+# optional: --model-script "model_optimization_flavor(optimization_level=1)"
 rsync -a /tmp/bench/ device:~/bench/
 
 # Device
@@ -135,6 +136,29 @@ python scripts/benchmark_torchvision.py device --out ~/bench
 ```
 
 The DFC without a GPU uses optimization level 0 and only 64 calibration entries by default. `compile()` therefore adds `model_optimization_config(calibration, calibset_size=N)` when you pass more samples, unless your model script already sets it.
+
+## Tested models
+
+Torchvision ImageNet classifiers compiled with the default settings (1024 calibration images) and run on a Hailo-8 in a Raspberry Pi 5, scored on 500 Imagenette validation images mapped to ImageNet classes. "Agree" is the share of images where the device and FP32 give the same top-1 class; FPS is `forward()` with NCHW input at 1 and 8 frames per call.
+
+| Model | FP32 top-1 | Device top-1 | Agree | Cosine | FPS (1 / 8) | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| resnet18 | 66.0 | 69.0 | 93% | 0.993 | 411 / 1005 | works |
+| mnasnet1_0 | 67.8 | 67.6 | 91% | 0.988 | 275 / 806 | works |
+| shufflenet_v2_x1_0 | 66.0 | 65.4 | 91% | 0.980 | 152 / 152 | works, 2 contexts |
+| resnet50 | 79.8 | 79.8 | 86% | 0.905 | 22 / 22 | works, 2 contexts |
+| regnet_x_400mf | 70.4 | 65.0 | 79% | 0.913 | 345 / 948 | works, some loss |
+| mobilenet_v2 | 62.8 | 52.6 | 72% | 0.874 | 329 / 927 | large loss |
+| mobilenet_v3_large | 70.2 | 36.2 | 41% | 0.528 | 107 / 408 | not usable at the default settings |
+| efficientnet_b0 | 73.8 | 0.0 | 0% | -0.002 | 50 / 51 | not usable, 3 contexts |
+| squeezenet1_1 | | | | | | compile fails: `Flatten` after global pooling is not parsed |
+
+Notes:
+
+- The conversion is not the cause of the losses. For the three models with the largest loss, the DFC's floating-point emulation of the compiled graph matches PyTorch exactly (cosine 1.000). The loss comes from the DFC's quantization, which on a machine without a GPU runs at optimization level 0.
+- `compile(..., optimization_level=1)` works on a CPU and helps a lot for some models: mobilenet_v2 goes from cosine 0.86 to 0.99 in the host emulator (compile time from 1 to 6 minutes), mobilenet_v3_large from 0.56 to 0.77. efficientnet_b0 only reaches 0.36. Level 2 gave no further gain on mobilenet_v2 and took 9 minutes.
+- Models with more than one context are limited by context switches, not by the NPU: `hailortcli benchmark` shows the same 22 FPS for resnet50. Setting HailoRT's batch size amortizes the switches (`hailortcli benchmark --batch-size 8` gives 157 FPS and `--batch-size 32` gives 396 FPS), but `forward()` does not set it yet, so passing several frames per call does not help these models.
+- The FPS values are for `forward()` including host-side copies; see the speed notes in the user guide.
 
 ## Output and log files
 

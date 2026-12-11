@@ -30,12 +30,19 @@ def compile(
     compiler: HailoCompiler | None = None,
     verbose: int = DEFAULT_VERBOSITY,
     log_dir: str | os.PathLike | None = None,
+    optimization_level: int | None = None,
 ) -> HailoModel:
     """Export, calibrate, convert, and lower a model to a Hailo HEF.
 
     ``calibration_inputs`` yields either a tensor, a tuple of tensors matching
     ``example_inputs``, or a mapping keyed by input name. Calibration runs under
     ``torch.no_grad()``.
+
+    ``optimization_level`` (0 to 4) sets how much effort the DFC puts into
+    quantization. Left unset, the DFC uses level 0 on a machine without a GPU.
+    Level 1 also runs on a CPU, takes about five times longer for MobileNetV2,
+    and raised its cosine similarity to the FP32 output from 0.86 to 0.99. See
+    the tested models table in the user guide.
 
     ``verbose`` controls what is printed while compiling:
 
@@ -81,6 +88,7 @@ def compile(
         compiler=compiler,
         verbose=verbose,
         log_dir=log_dir,
+        optimization_level=optimization_level,
     )
     hailo_model.reference_model = quantized
     hailo_model.diagnostics = _diagnostics(sample_count, active)
