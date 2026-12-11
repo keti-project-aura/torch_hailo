@@ -17,14 +17,18 @@ The ``convert_pt2e`` result is the quantized reference model used to check
 accuracy on CPU. The Hailo Dataflow Compiler does not import external Q/DQ
 scales, so ``lower_to_hailo`` / ``compile`` send the batch-norm-folded FP32
 graph and the inputs captured during calibration to the DFC.
+
+For graphs that need DFC end-node cuts or post-translate ALLS (for example
+detection + HailoRT NMS), use :func:`~torch_hailo.compile_onnx` with
+``end_node_names`` and ``model_script_builder``.
 """
 
 from torchao.quantization.pt2e.quantize_pt2e import convert_pt2e, prepare_pt2e
 
 from torch_hailo._logs import HailoCompilerError
 from torch_hailo._version import __version__
-from torch_hailo.compile import compile
-from torch_hailo.lower import AccuracyReport, HailoModel, lower_to_hailo
+from torch_hailo.compile import compile, compile_onnx
+from torch_hailo.lower import AccuracyReport, HailoModel, ModelScriptBuilder, lower_to_hailo
 from torch_hailo.qconfig import get_hailo_quantization_config
 from torch_hailo.quantizer import HailoQuantizer
 
@@ -33,7 +37,9 @@ __all__ = [
     "HailoCompilerError",
     "HailoModel",
     "HailoQuantizer",
+    "ModelScriptBuilder",
     "compile",
+    "compile_onnx",
     "convert_pt2e",
     "get_hailo_quantization_config",
     "lower_to_hailo",

@@ -41,6 +41,12 @@ Pass a ready example input tuple and a calibration iterable of the same shape.
 Optional keyword arguments:
 
 - ``model_script`` — optional ALLS / model-script text loaded by the DFC.
+- ``model_script_builder`` — callable ``(runner) -> str`` invoked **after** DFC
+  ``translate_onnx_model``. Use it when ALLS needs HN layer names that exist
+  only after translate (for example HailoRT NMS). The returned text is merged
+  after ``model_script``.
+- ``end_node_names`` — ONNX node names passed to DFC translate to cut the graph
+  before an unsupported tail (decode heads, etc.).
 - ``quantizer`` — configured :class:`~torch_hailo.HailoQuantizer` (defaults to a
   global Hailo int8 config).
 - ``compiler`` — inject a custom compiler (tests use a fake backend).
@@ -61,6 +67,98 @@ Optional keyword arguments:
        calibration,
        model_script="performance_param(compiler_optimization_level=max)",
    )
+
+.. _compile-onnx:
+
+Compiling from ONNX
+~~~~~~~~~~~~~~~~~~~
+
+:func:`~torch_hailo.compile_onnx` skips PT2E and sends an existing ONNX file to
+the DFC. Use it when the floating-point export already comes from another tool,
+or when you must cut the graph with ``end_node_names`` and attach postprocess
+ALLS through ``model_script_builder``. There is no CPU ``reference_model``.
+
+Calibration is either a single ``float32`` array shaped ``(N, H, W, C)`` (NHWC,
+typical for letterboxed RGB) or a mapping of input name to array (rank-4 values
+are treated as NCHW). With Hailo
+``normalization([0, 0, 0], [255, 255, 255])`` in the script, pass values in
+``0..255``.
+
+Example (YOLOv8 detect pattern; Ultralytics is only used to produce ONNX — it is
+not a torch-hailo dependency). End-node names must match **your** ONNX graph:
+
+.. code-block:: python
+
+   import json
+   from pathlib import Path
+
+   import numpy as np
+   from torch_hailo import compile_onnx
+
+   onnx_path = "yolov8n.onnx"
+   # Letterboxed RGB uint8/float in 0..255, shape (N, 640, 640, 3).
+   calibration = np.random.rand(128, 640, 640, 3).astype(np.float32) * 255
+   end_nodes = [
+       f"/model.22/cv{branch}.{i}/cv{branch}.{i}.2/Conv"
+       for i in range(3)
+       for branch in (2, 3)
+   ]
+   nms_json = Path("nms_config.json")
+
+
+   def add_nms(runner):
+       outputs = [
+           layer.inputs[0].rsplit("/", 1)[-1]
+           for layer in runner.get_hn_model().get_output_layers()
+       ]
+       nms_json.write_text(
+           json.dumps(
+               {
+                   "nms_scores_th": 0.25,
+                   "nms_iou_th": 0.5,
+                   "image_dims": [640, 640],
+                   "max_proposals_per_class": 100,
+                   "classes": 80,
+                   "regression_length": 16,
+                   "background_removal": False,
+                   "background_removal_index": 0,
+                   "bbox_decoders": [
+                       {
+                           "name": f"bbox_decoder_{stride}",
+                           "stride": stride,
+                           "reg_layer": outputs[i * 2],
+                           "cls_layer": outputs[i * 2 + 1],
+                       }
+                       for i, stride in enumerate((8, 16, 32))
+                   ],
+               },
+               indent=2,
+           )
+       )
+       lines = [
+           "normalization1 = normalization([0, 0, 0], [255, 255, 255])",
+           *[
+               f"change_output_activation({outputs[i]}, sigmoid)"
+               for i in range(1, len(outputs), 2)
+           ],
+           f'nms_postprocess("{nms_json.resolve()}", meta_arch=yolov8, engine=cpu)',
+           "allocator_param(width_splitter_defuse=disabled)",
+       ]
+       return "\n".join(lines) + "\n"
+
+
+   hailo_model = compile_onnx(
+       onnx_path,
+       calibration,
+       net_name="yolov8n",
+       end_node_names=end_nodes,
+       model_script_builder=add_nms,
+       optimization_level=2,
+   )
+
+Full-graph :func:`~torch_hailo.compile` on YOLOv8 detect typically fails at DFC
+parse because of the DFL decode tail; the ONNX + end-node + NMS pattern above is
+the supported approach for that family.
 
 .. _output-and-logs:
 

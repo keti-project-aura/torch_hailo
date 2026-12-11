@@ -6,7 +6,7 @@ import contextlib
 import os
 import tempfile
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -18,6 +18,10 @@ from torch.fx import GraphModule
 from torch_hailo._logs import DEFAULT_VERBOSITY, check_verbosity, progress, sdk_session
 from torch_hailo.quantizer import HailoQuantizer
 from torch_hailo.version import warn_if_untested_versions
+
+# Receives the DFC ``ClientRunner`` after ``translate_onnx_model`` and returns
+# ALLS text to merge into the model script (e.g. NMS that needs HN layer names).
+ModelScriptBuilder = Callable[[Any], str]
 
 _BLOCKED_OP_PARTS = (
     "layer_norm",
@@ -44,8 +48,12 @@ class HailoCompileRequest:
     output_names: list[str]
     input_shapes: dict[str, list[int]]
     model_script: str | None = None
+    end_node_names: list[str] | None = None
+    model_script_builder: ModelScriptBuilder | None = None
     verbose: int = DEFAULT_VERBOSITY
     log_dir: str | None = None
+    # Calibration arrays already in DFC NHWC layout (skip NCHW→NHWC).
+    calibration_nhwc: bool = False
 
 
 @dataclass
@@ -87,14 +95,25 @@ class HailoDFCCompiler:
         verbose = request.verbose
         progress(verbose, "Translating the ONNX model for %s", request.hw_arch)
         runner = ClientRunner(hw_arch=request.hw_arch)
-        translate_kwargs = {}
+        translate_kwargs: dict[str, Any] = {}
         if request.input_shapes:
             translate_kwargs["net_input_shapes"] = request.input_shapes
+        if request.end_node_names:
+            translate_kwargs["end_node_names"] = list(request.end_node_names)
         try:
             runner.translate_onnx_model(request.onnx_path, request.net_name, **translate_kwargs)
         except TypeError:
+            # Older SDK stubs may not accept end_node_names / net_input_shapes.
             runner.translate_onnx_model(request.onnx_path, request.net_name)
         model_script = request.model_script or ""
+        if request.model_script_builder is not None:
+            built = request.model_script_builder(runner)
+            if not isinstance(built, str):
+                raise TypeError(
+                    "model_script_builder must return a str of ALLS / model-script text, "
+                    f"got {type(built).__name__}."
+                )
+            model_script = _merge_model_scripts(model_script, built)
         if _requires_allow_hailo8(request.hw_arch) and "allow_hailo8" not in model_script:
             # DFC 5.x disables hailo8 unless the model script opts in. DFC 3.x
             # does not know the command, so it is added only when needed.
@@ -102,7 +121,9 @@ class HailoDFCCompiler:
         model_script = _with_calibset_size(model_script, request.calibration)
         if model_script:
             runner.load_model_script(model_script)
-        calibration = _calibration_for_optimize(request.calibration)
+        calibration = _calibration_for_optimize(
+            request.calibration, already_nhwc=request.calibration_nhwc
+        )
         progress(verbose, "Optimizing with %d calibration samples", _sample_count(request.calibration))
         runner.optimize(calibration)
         progress(verbose, "Compiling the HEF")
@@ -486,6 +507,8 @@ def lower_to_hailo(
     hw_arch: str | None = None,
     output_path: str | os.PathLike | None = None,
     model_script: str | None = None,
+    model_script_builder: ModelScriptBuilder | None = None,
+    end_node_names: Sequence[str] | None = None,
     net_name: str = "model",
     calibration_data: np.ndarray | Mapping[str, np.ndarray] | None = None,
     allow_unsupported_ops: bool = False,
@@ -500,6 +523,11 @@ def lower_to_hailo(
     ``model_optimization_flavor``. Without it the DFC picks level 0 on a machine
     without a GPU. Level 1 runs on a CPU, takes several times longer, and can
     recover most of the accuracy lost at level 0 on some models.
+
+    ``end_node_names`` is forwarded to DFC ``translate_onnx_model`` to cut the
+    graph before unsupported tail ops. ``model_script_builder`` is called with
+    the ``ClientRunner`` after translate and may return extra ALLS text (for
+    example HailoRT NMS that needs HN layer names).
 
     ``verbose`` is ``0``, ``1`` or ``2``: ``1`` (default) hides the Hailo SDK's own
     output and logs one line per step, ``2`` also shows the SDK output, ``0`` logs
@@ -568,6 +596,8 @@ def lower_to_hailo(
             output_names=output_names,
             input_shapes=input_shapes,
             model_script=model_script,
+            end_node_names=list(end_node_names) if end_node_names is not None else None,
+            model_script_builder=model_script_builder,
             verbose=verbose,
             log_dir=os.fspath(log_dir) if log_dir is not None else None,
         )
@@ -854,6 +884,20 @@ def _with_optimization_level(model_script: str | None, level: int | None) -> str
     return line + script
 
 
+def _merge_model_scripts(base: str, extra: str) -> str:
+    """Concatenate ALLS fragments, inserting a newline between non-empty parts."""
+
+    base = base or ""
+    extra = extra or ""
+    if not extra:
+        return base
+    if not base:
+        return extra if extra.endswith("\n") else extra + "\n"
+    if not base.endswith("\n"):
+        base += "\n"
+    return base + (extra if extra.endswith("\n") else extra + "\n")
+
+
 def _with_calibset_size(model_script: str, calibration: Mapping[str, np.ndarray]) -> str:
     """Make the DFC use every recorded calibration sample.
 
@@ -875,9 +919,16 @@ def _sample_count(calibration: Mapping[str, np.ndarray]) -> int:
     return min((len(array) for array in calibration.values()), default=0)
 
 
-def _calibration_for_optimize(calibration: Mapping[str, np.ndarray]) -> np.ndarray | dict[str, np.ndarray]:
+def _calibration_for_optimize(
+    calibration: Mapping[str, np.ndarray],
+    *,
+    already_nhwc: bool = False,
+) -> np.ndarray | dict[str, np.ndarray]:
     # The DFC converts ONNX NCHW inputs to Hailo NHWC and expects calibration in that layout.
-    aligned = {name: _nchw_to_nhwc(array) for name, array in calibration.items()}
+    if already_nhwc:
+        aligned = {name: np.ascontiguousarray(array) for name, array in calibration.items()}
+    else:
+        aligned = {name: _nchw_to_nhwc(array) for name, array in calibration.items()}
     if len(aligned) == 1:
         return next(iter(aligned.values()))
     return aligned

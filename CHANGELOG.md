@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `compile_onnx()` to lower an existing ONNX file without PT2E, plus
+  `end_node_names` and `model_script_builder` on `compile()`, `compile_onnx()`,
+  and `lower_to_hailo()` for DFC graph cuts and post-translate ALLS (for example
+  HailoRT NMS). No YOLO-specific helpers; detection is shown as a user-guide example.
 - `forward()` sets HailoRT's configure `batch_size` to the number of frames in
   the call, so multi-context HEFs (resnet50, shufflenet) get the same throughput
   scaling as `hailortcli benchmark --batch-size`.

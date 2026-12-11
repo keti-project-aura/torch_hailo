@@ -13,6 +13,7 @@ Import the product surface from :mod:`torch_hailo`:
        HailoModel,
        HailoQuantizer,
        compile,
+       compile_onnx,
        convert_pt2e,
        get_hailo_quantization_config,
        lower_to_hailo,
