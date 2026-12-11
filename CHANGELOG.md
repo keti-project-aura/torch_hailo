@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Documentation
 
+- Tutorials 01–05 (quickstart, workflow, accuracy, quantization, device batching);
+  Getting Started keeps install only and points at the tutorial path.
 - Tested models table: eight torchvision classifiers on Hailo-8 with accuracy and speed, and what limits each.
 - `scripts/benchmark_torchvision.py build` accepts `--model-script`.
 

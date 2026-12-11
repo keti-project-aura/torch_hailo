@@ -1,6 +1,8 @@
 Getting Started
 ===============
 
+Install the toolchain, then follow the :doc:`tutorials/index`.
+
 Prerequisites
 -------------
 
@@ -22,7 +24,7 @@ The supported target is **Hailo-8** only. Hailo-10H is not supported.
      - Status
    * - DFC 3.34
      - HailoRT 4.24
-     - Verified on hardware (ResNet18, ``hailortcli``, ``forward()``)
+     - Verified on hardware (ResNet18 and other torchvision classifiers)
 
 This repository does not redistribute Hailo installers, wheels, or drivers.
 
@@ -47,49 +49,16 @@ so other workspaces do not leak into it. DFC 3.34 pins ``numpy``, ``onnx``, and
    pip install -e /path/to/torch_hailo --no-deps
    pip check && python -m unittest tests.test_pt2e_flow
 
-Quick start
------------
+On the Hailo device, install HailoRT 4.24, PyTorch (CPU is enough), and
+``torch-hailo`` the same way (without the DFC wheel). You only need the DFC on
+the compile host.
 
-Compile with a static shape and batch size 1. Run calibration under
-``torch.no_grad()``, not ``torch.inference_mode()``.
+Next steps
+----------
 
-.. code-block:: python
-
-   import torch
-   from torch import nn
-   from torch_hailo import HailoModel, compile
-
-
-   class Tiny(nn.Module):
-       def __init__(self):
-           super().__init__()
-           self.conv = nn.Conv2d(3, 8, 3, padding=1)
-           self.relu = nn.ReLU()
-
-       def forward(self, x):
-           return self.relu(self.conv(x))
-
-
-   torch.manual_seed(0)
-   model = Tiny().eval()
-   example_inputs = (torch.randn(1, 3, 32, 32),)
-   calibration = (torch.randn(1, 3, 32, 32) for _ in range(64))
-
-   hailo_model = compile(model, example_inputs, calibration)
-   report = hailo_model.compare_to_reference(*example_inputs)
-   print(report.max_abs_error, report.mean_abs_error)
-
-   hailo_model.save("tiny_hailo")
-   loaded = HailoModel.load("tiny_hailo")
-
-On a device, keep the runtime session open for repeated calls:
-
-.. code-block:: python
-
-   with hailo_model.session():
-       out = hailo_model(*example_inputs)
-       frames = torch.randn(16, 3, 32, 32)  # N frames on the first axis
-       outs = hailo_model(frames)           # shape (16, ...)
+1. :doc:`tutorials/01_quickstart` — compile a tiny model and check it on the host.
+2. :doc:`tutorials/02_workflow` — host compile versus device run.
+3. :doc:`user_guide` — options, limits, and the tested-models table.
 
 Build this documentation
 ------------------------
@@ -97,4 +66,4 @@ Build this documentation
 .. code-block:: bash
 
    pip install -r docsrc/requirements.txt
-   sphinx-build -b html docsrc docsrc/_build/html
+   sphinx-build -W -b html docsrc docsrc/_build/html

@@ -18,13 +18,21 @@ DFC still runs its own calibration on the folded FP32 graph.
 Supported scope
 ---------------
 
-| Item | Status |
-| --- | --- |
-| Graph | Full graph to one HEF |
-| Quantization | Static int8 PTQ only |
-| Dynamic shapes | Not supported |
-| Batch size | Compiled for 1; ``forward()`` and ``emulate()`` accept ``N`` frames |
-| Target device | Hailo-8 (DFC 3.34, HailoRT 4.24) |
+.. list-table::
+   :header-rows: 1
+
+   * - Item
+     - Status
+   * - Graph
+     - Full graph to one HEF
+   * - Quantization
+     - Static int8 PTQ only
+   * - Dynamic shapes
+     - Not supported
+   * - Batch size
+     - Compiled for 1; ``forward()`` and ``emulate()`` accept ``N`` frames
+   * - Target device
+     - Hailo-8 (DFC 3.34, HailoRT 4.24)
 
 Compilation
 -----------

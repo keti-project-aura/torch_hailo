@@ -8,7 +8,7 @@ a model to a HEF. The ``convert_pt2e`` graph remains the CPU accuracy reference.
 The Hailo Dataflow Compiler does not import external Q/DQ scales, so lowering
 sends the batch-norm-folded FP32 graph and captured calibration inputs to the DFC.
 
-**New here?** Start with :doc:`getting_started`, then read :doc:`user_guide`.
+**New here?** :doc:`getting_started` (install), then the :doc:`tutorials/index`.
 
 **Looking up a symbol?** See :doc:`api_reference`.
 
@@ -17,6 +17,7 @@ sends the batch-norm-folded FP32 graph and captured calibration inputs to the DF
    :caption: Contents
 
    getting_started
+   tutorials/index
    user_guide
    api_reference
 
