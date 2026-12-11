@@ -90,10 +90,22 @@ has no leading axis of 1 cannot be batched and raise an error.
    with hailo_model.session():
        outs = hailo_model(torch.randn(16, 3, 32, 32))  # shape (16, ...)
 
-On ResNet18 (Hailo-8 on a Raspberry Pi 5) ``forward()`` went from about 400 FPS
-at ``N=1`` to 815 FPS at ``N=4`` and 1,160 FPS at ``N=16``.
+On ResNet18 (Hailo-8 on a Raspberry Pi 5) ``forward()`` went from about 430 FPS
+at ``N=1`` to 890 FPS at ``N=4`` and 1,160 FPS at ``N=16``.
 :meth:`~torch_hailo.HailoModel.emulate` accepts ``N`` frames but emulates them
 one at a time.
+
+Memory layout of the input
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The device wants NHWC frames, so ``forward()`` permutes an NCHW tensor and
+copies it. That copy is skipped when the input tensor is already
+``torch.channels_last``, for example an image decoded as HWC and permuted to
+NCHW, or ``x.contiguous(memory_format=torch.channels_last)``. Elementwise
+preprocessing such as normalization keeps that layout. On the same ResNet18
+setup, ``channels_last`` input ran at about 520 FPS at ``N=1``, 1,270 FPS at
+``N=4``, and 2,010 FPS at ``N=16``, against 1,160 FPS for a plain NCHW batch of
+16. The CLI benchmark of the HEF alone reaches about 2,500 FPS.
 
 Calibration set size
 --------------------

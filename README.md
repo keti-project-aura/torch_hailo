@@ -96,7 +96,7 @@ with hailo_model.session():
     outs = hailo_model(frames)           # shape (16, ...)
 ```
 
-The HEF is compiled for single frames, but `forward()` accepts `N` frames on the first axis and streams them through the NPU in one call. On ResNet18 (Hailo-8, Raspberry Pi 5) this raised throughput from about 400 to 1,160 FPS at `N=16`, with identical outputs. `emulate()` also accepts `N` frames but runs them one at a time.
+The HEF is compiled for single frames, but `forward()` accepts `N` frames on the first axis and streams them through the NPU in one call. On ResNet18 (Hailo-8, Raspberry Pi 5) this raised throughput from about 430 to 1,160 FPS at `N=16`, with identical outputs. If the input is already `torch.channels_last` (for example an image decoded as HWC and permuted), `forward()` skips the layout copy and reaches about 2,010 FPS at `N=16`. `emulate()` also accepts `N` frames but runs them one at a time.
 
 Activations are int8 per-tensor affine and weights are int8 symmetric. Pass a configured `HailoQuantizer` to `compile(..., quantizer=...)` to override the default. Use `set_module_name`, `set_module_type`, or `set_object_type` for selective quantization.
 
