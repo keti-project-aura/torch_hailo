@@ -12,6 +12,7 @@ Step-by-step paths that use the public API. Install the toolchain first
    03_accuracy
    04_quantization
    05_device_batching
+   06_onnx_detection
 
 .. list-table::
    :header-rows: 1
@@ -28,6 +29,8 @@ Step-by-step paths that use the public API. Install the toolchain first
      - Raise DFC effort and see what the PT2E quantizer does (and does not)
    * - 05 Device batching
      - Use ``session()``, frame batches, and ``channels_last`` for speed
+   * - 06 ONNX detection
+     - Cut a detector ONNX at end nodes and attach HailoRT NMS via a script builder
 
 The :doc:`../user_guide` keeps the full option list, limits, and measured model
 table. Come back here when you want a guided exercise instead of a reference.

@@ -133,7 +133,6 @@ Mini benchmark sketch
 Next
 ----
 
+- :doc:`06_onnx_detection` — detectors via ``compile_onnx`` and HailoRT NMS.
 - :ref:`tested-models` — which networks were worth deploying.
 - :doc:`../user_guide` — persistence, unsupported ops, and the full option list.
-- Further tutorials (benchmark script walkthrough, selective PT2E deep dive,
-  troubleshooting) can follow this series.
