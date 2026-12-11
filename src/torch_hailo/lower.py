@@ -360,15 +360,17 @@ class _DeviceSession:
     def __init__(self, model: HailoModel) -> None:
         self.model = model
         self._tmpdir: tempfile.TemporaryDirectory[str] | None = None
+        self._hef = None
         self._target = None
         self._activate = None
         self._pipeline = None
         self._input_infos = None
         self._output_infos = None
+        self._configured_batch: int | None = None
 
     def open(self) -> None:
         try:
-            from hailo_platform import HEF, FormatType, InferVStreams, InputVStreamParams, OutputVStreamParams, VDevice
+            from hailo_platform import HEF, VDevice
         except ImportError as exc:
             raise ImportError(
                 "Running a HEF requires hailo_platform (HailoRT) and a visible Hailo device."
@@ -378,44 +380,96 @@ class _DeviceSession:
         hef_path = os.path.join(self._tmpdir.name, _HEF_NAME)
         with open(hef_path, "wb") as hef_file:
             hef_file.write(self.model.hef)
-        hef = HEF(hef_path)
+        self._hef = HEF(hef_path)
+        self._input_infos = list(self._hef.get_input_vstream_infos())
+        self._output_infos = list(self._hef.get_output_vstream_infos())
         self._target = VDevice()
         self._target.__enter__()
-        network_group = self._target.configure(hef)[0]
-        self._input_infos = list(hef.get_input_vstream_infos())
-        self._output_infos = list(hef.get_output_vstream_infos())
+        # Pipeline is built on the first infer(), once the frame count is known.
+        # HailoRT's configure batch_size must match that count for multi-context HEFs.
+
+    def close(self) -> None:
+        self._release_pipeline()
+        if self._target is not None:
+            self._target.__exit__(None, None, None)
+        self._target = None
+        self._hef = None
+        self._input_infos = None
+        self._output_infos = None
+        if self._tmpdir is not None:
+            self._tmpdir.cleanup()
+            self._tmpdir = None
+
+    def _release_pipeline(self) -> None:
+        for handle in (self._pipeline, self._activate):
+            if handle is not None:
+                handle.__exit__(None, None, None)
+        self._pipeline = None
+        self._activate = None
+        self._configured_batch = None
+
+    def _ensure_batch(self, batch: int) -> None:
+        if self._configured_batch == batch:
+            return
+        from hailo_platform import (
+            ConfigureParams,
+            FormatType,
+            HailoStreamInterface,
+            InferVStreams,
+            InputVStreamParams,
+            OutputVStreamParams,
+        )
+
+        self._release_pipeline()
+        assert self._target is not None and self._hef is not None
+        params = _configure_params(self._hef, batch, ConfigureParams, HailoStreamInterface)
+        network_group = self._target.configure(self._hef, params)[0]
         input_params = InputVStreamParams.make(network_group, format_type=FormatType.FLOAT32)
         output_params = OutputVStreamParams.make(network_group, format_type=FormatType.FLOAT32)
         self._activate = network_group.activate()
         self._activate.__enter__()
         self._pipeline = InferVStreams(network_group, input_params, output_params)
         self._pipeline.__enter__()
-
-    def close(self) -> None:
-        for handle in (self._pipeline, self._activate, self._target):
-            if handle is not None:
-                handle.__exit__(None, None, None)
-        self._pipeline = None
-        self._activate = None
-        self._target = None
-        if self._tmpdir is not None:
-            self._tmpdir.cleanup()
-            self._tmpdir = None
+        self._configured_batch = batch
 
     def infer(self, args: Sequence[torch.Tensor]) -> torch.Tensor | tuple[torch.Tensor, ...]:
-        assert self._pipeline is not None and self._input_infos is not None
-        assert self._output_infos is not None
+        assert self._input_infos is not None and self._output_infos is not None
+        batch = _batch_size(args)
+        self._ensure_batch(batch)
+        assert self._pipeline is not None
         feeds = _feeds_for_vstreams(args, self.model.input_names, self._input_infos)
         result = self._pipeline.infer(feeds)
         outputs = _outputs_from_result(
             result,
             self._output_infos,
             args[0].device,
-            _batched_shapes(self.model.output_shapes, _batch_size(args)),
+            _batched_shapes(self.model.output_shapes, batch),
         )
         if len(outputs) == 1:
             return outputs[0]
         return tuple(outputs)
+
+
+def _configure_params(hef, batch: int, ConfigureParams, HailoStreamInterface):  # noqa: N803
+    """Build configure params whose HailoRT batch size matches the frames in this call.
+
+    Multi-context HEFs only amortize context switches when this batch size is set.
+    PCIe is tried first (Hailo-8 M.2 / AI HAT); integrated is the Hailo-10H fallback.
+    """
+
+    last_error: Exception | None = None
+    for interface in (HailoStreamInterface.PCIe, HailoStreamInterface.INTEGRATED):
+        try:
+            params = ConfigureParams.create_from_hef(hef, interface=interface)
+            break
+        except Exception as exc:  # noqa: BLE001 - interface support varies by device
+            last_error = exc
+    else:
+        assert last_error is not None
+        raise last_error
+    for group_params in params.values():
+        group_params.batch_size = batch
+    return params
 
 
 def _infer_once(model: HailoModel, args: Sequence[torch.Tensor]) -> torch.Tensor | tuple[torch.Tensor, ...]:

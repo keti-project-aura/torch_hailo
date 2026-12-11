@@ -144,6 +144,10 @@ has no leading axis of 1 cannot be batched and raise an error.
 
 On ResNet18 (Hailo-8 on a Raspberry Pi 5) ``forward()`` went from about 430 FPS
 at ``N=1`` to 890 FPS at ``N=4`` and 1,160 FPS at ``N=16``.
+
+Multi-context HEFs (for example resnet50) need this batching even more:
+``N=1`` stays near 22 FPS, while ``N=8`` reaches about 153 FPS and ``N=32``
+about 370 FPS, because HailoRT amortizes context switches across the batch.
 :meth:`~torch_hailo.HailoModel.emulate` accepts ``N`` frames but emulates them
 one at a time.
 
@@ -228,14 +232,14 @@ of images where the device and FP32 give the same top-1 class. FPS is
      - 65.4
      - 91%
      - 0.980
-     - 152 / 152
+     - 152 / 701
      - works, 2 contexts
    * - resnet50
      - 79.8
      - 79.8
      - 86%
      - 0.905
-     - 22 / 22
+     - 22 / 153
      - works, 2 contexts
    * - regnet_x_400mf
      - 70.4
@@ -282,12 +286,13 @@ of images where the device and FP32 give the same top-1 class. FPS is
   0.99 in the host emulator (compile time from 1 to 6 minutes),
   mobilenet_v3_large from 0.56 to 0.77. efficientnet_b0 only reaches 0.36.
   Level 2 gave no further gain on mobilenet_v2 and took 9 minutes.
-- A model with more than one context is limited by context switches rather
-  than by the NPU: ``hailortcli benchmark`` shows the same 22 FPS for resnet50.
-  Setting HailoRT's batch size amortizes the switches
-  (``hailortcli benchmark --batch-size 8`` gives 157 FPS and ``--batch-size 32``
-  gives 396 FPS), but ``forward()`` does not set it yet, so passing several
-  frames per call does not help these models.
+- A model with more than one context is limited by context switches when run
+  one frame at a time (about 22 FPS for resnet50). Passing several frames in
+  one ``forward()`` call sets HailoRT's configure ``batch_size`` to that frame
+  count, so the switches are amortized: about 153 FPS at 8 frames and 370 FPS
+  at 32 frames for resnet50 (close to ``hailortcli benchmark --batch-size``).
+  Changing the frame count inside an open ``session()`` reconfigures the
+  device for the new size.
 - Pass ``--model-script`` to ``scripts/benchmark_torchvision.py build`` to try
   a model script on any of these models.
 

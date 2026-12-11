@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `forward()` sets HailoRT's configure `batch_size` to the number of frames in
+  the call, so multi-context HEFs (resnet50, shufflenet) get the same throughput
+  scaling as `hailortcli benchmark --batch-size`.
+
 - `verbose` (`0` quiet, `1` default, `2` show SDK output) and `log_dir` options on
   `compile()` and `lower_to_hailo()`. By default the Hailo SDK's console output is
   hidden, one `[torch_hailo]` line is logged per step, and no log files are written.

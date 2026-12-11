@@ -145,8 +145,8 @@ Torchvision ImageNet classifiers compiled with the default settings (1024 calibr
 | --- | --- | --- | --- | --- | --- | --- |
 | resnet18 | 66.0 | 69.0 | 93% | 0.993 | 411 / 1005 | works |
 | mnasnet1_0 | 67.8 | 67.6 | 91% | 0.988 | 275 / 806 | works |
-| shufflenet_v2_x1_0 | 66.0 | 65.4 | 91% | 0.980 | 152 / 152 | works, 2 contexts |
-| resnet50 | 79.8 | 79.8 | 86% | 0.905 | 22 / 22 | works, 2 contexts |
+| shufflenet_v2_x1_0 | 66.0 | 65.4 | 91% | 0.980 | 152 / 701 | works, 2 contexts |
+| resnet50 | 79.8 | 79.8 | 86% | 0.905 | 22 / 153 | works, 2 contexts |
 | regnet_x_400mf | 70.4 | 65.0 | 79% | 0.913 | 345 / 948 | works, some loss |
 | mobilenet_v2 | 62.8 | 52.6 | 72% | 0.874 | 329 / 927 | large loss |
 | mobilenet_v3_large | 70.2 | 36.2 | 41% | 0.528 | 107 / 408 | not usable at the default settings |
@@ -157,7 +157,7 @@ Notes:
 
 - The conversion is not the cause of the losses. For the three models with the largest loss, the DFC's floating-point emulation of the compiled graph matches PyTorch exactly (cosine 1.000). The loss comes from the DFC's quantization, which on a machine without a GPU runs at optimization level 0.
 - `compile(..., optimization_level=1)` works on a CPU and helps a lot for some models: mobilenet_v2 goes from cosine 0.86 to 0.99 in the host emulator (compile time from 1 to 6 minutes), mobilenet_v3_large from 0.56 to 0.77. efficientnet_b0 only reaches 0.36. Level 2 gave no further gain on mobilenet_v2 and took 9 minutes.
-- Models with more than one context are limited by context switches, not by the NPU: `hailortcli benchmark` shows the same 22 FPS for resnet50. Setting HailoRT's batch size amortizes the switches (`hailortcli benchmark --batch-size 8` gives 157 FPS and `--batch-size 32` gives 396 FPS), but `forward()` does not set it yet, so passing several frames per call does not help these models.
+- Models with more than one context are limited by context switches when run one frame at a time (`hailortcli benchmark` and `forward()` both show about 22 FPS for resnet50). Passing several frames in one `forward()` call sets HailoRT's configure `batch_size` to that frame count, so the switches are amortized: about 153 FPS at 8 frames and 370 FPS at 32 frames for resnet50 (close to the CLI figures of 157 / 396).
 - The FPS values are for `forward()` including host-side copies; see the speed notes in the user guide.
 
 ## Output and log files
