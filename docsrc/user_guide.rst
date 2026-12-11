@@ -26,7 +26,8 @@ Supported scope
    * - Graph
      - Full graph to one HEF
    * - Quantization
-     - Static int8 PTQ only
+     - DFC static PTQ (default ``a8_w8``); optional ``a8_w4`` / ``a16_w16`` via
+       ``model_script`` (see :ref:`mixed-precision`)
    * - Dynamic shapes
      - Not supported
    * - Batch size
@@ -67,6 +68,55 @@ Optional keyword arguments:
        calibration,
        model_script="performance_param(compiler_optimization_level=max)",
    )
+
+.. _mixed-precision:
+
+Mixed precision (model script)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The NPU does not support float32 compute. ``FormatType.FLOAT32`` on HailoRT
+vstreams (what :meth:`~torch_hailo.HailoModel.forward` uses) is host I/O only:
+buffers stay float on the host while the HEF still runs integer math.
+
+Default HEF precision is **a8_w8**. Pass DFC ``quantization_param`` commands in
+``model_script`` to change selected layers:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``precision_mode``
+     - Effect
+   * - ``a8_w8``
+     - Default 8-bit activations and weights
+   * - ``a8_w4``
+     - 4-bit weights (less memory; often pair with finetune)
+   * - ``a16_w16``
+     - 16-bit activations and weights on **supported** layers; slower
+
+.. code-block:: python
+
+   hailo_model = compile(
+       model,
+       example_inputs,
+       calibration,
+       optimization_level=1,
+       model_script="quantization_param({*conv*}, precision_mode=a16_w16)\n",
+   )
+
+Use HN layer names (or supported wildcards). Unsupported combinations fail at
+optimize. Prefer a few layers with high quantization noise rather than forcing
+the whole network to 16-bit. Tutorial :doc:`tutorials/04_quantization` exercise E
+walks through the same knob.
+
+Partial graphs
+~~~~~~~~~~~~~~
+
+To accelerate only part of a larger network (for example a 3D detector backbone),
+export a **submodule** whose ``forward`` matches the Hailo inputs/outputs and
+call :func:`~torch_hailo.compile` on that module. That is the PyTorch analogue of
+cutting a TensorRT engine; see :doc:`tutorials/07_partial_model`. Prefer
+``end_node_names`` only when the exported ONNX still contains a tail you cannot
+strip in Python (:ref:`compile-onnx`).
 
 .. _compile-onnx:
 

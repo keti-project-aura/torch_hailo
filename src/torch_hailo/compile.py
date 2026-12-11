@@ -14,8 +14,8 @@ from torchao.quantization.pt2e.quantize_pt2e import convert_pt2e, prepare_pt2e
 
 from torch_hailo._logs import DEFAULT_VERBOSITY, check_verbosity, progress
 from torch_hailo.lower import (
-    HailoCompileRequest,
     HailoCompiler,
+    HailoCompileRequest,
     HailoDFCCompiler,
     HailoModel,
     ModelScriptBuilder,

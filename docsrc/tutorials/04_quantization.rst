@@ -146,6 +146,40 @@ otherwise. When you pass more samples, ``compile()`` adds
 If ``diagnostics`` warns that fewer than 1024 samples were recorded, expect the
 DFC to run a lighter optimization path.
 
+Exercise E — Mixed precision (16-bit layers)
+--------------------------------------------
+
+Hailo-8 does **not** run float32 math on the NPU. Default HEF precision is
+**a8_w8** (8-bit activations and weights). Host
+``FormatType.FLOAT32`` on vstreams only means HailoRT quantizes/dequantizes at
+the I/O boundary; torch-hailo already opens those streams as float32.
+
+To raise **internal** precision on selected layers, pass DFC
+``quantization_param`` through ``model_script``. Supported modes include
+``a8_w8`` (default), ``a8_w4`` (smaller weights), and ``a16_w16`` (better
+accuracy, lower throughput). Apply ``a16_w16`` only to layers the DFC lists as
+supported (convolutions, many pools, output layers, … — see the Hailo Model
+Script docs). Prefer a few noisy layers, not the whole net.
+
+.. code-block:: python
+
+   # Layer names are HN names after translate. For a first try, use a wildcard
+   # on supported ops, or inspect the HAR / parse-hef after a level-0 compile.
+   hailo_model = compile(
+       model,
+       example_inputs,
+       calibration,
+       optimization_level=1,
+       model_script=(
+           "quantization_param({*conv*}, precision_mode=a16_w16)\n"
+           # Or a single layer: quantization_param(conv1, precision_mode=a16_w16)
+       ),
+   )
+
+Expect compile to fail if a matched layer does not support that mode. Use the
+layer-analysis / SNR tools from the Hailo SDK when choosing candidates. This
+path changes the **HEF**; it is unrelated to PT2E ``set_module_name``.
+
 Which exercise should I run first?
 ----------------------------------
 
@@ -157,7 +191,7 @@ Which exercise should I run first?
      - Then
    * - Device / emulator far below FP32, but PT2E is fine
      - ``optimization_level=1``
-     - More calibration data or ``model_script``
+     - More calibration data, then exercise E on noisy layers
    * - PT2E already far below FP32
      - Better calibration / selective PT2E
      - Architecture change
@@ -169,4 +203,5 @@ Next
 ----
 
 - :doc:`05_device_batching` — once accuracy is acceptable, get throughput up.
+- :doc:`07_partial_model` — compile only a PyTorch submodule (backbone).
 - :ref:`tested-models` — which torchvision models were usable on Hailo-8.

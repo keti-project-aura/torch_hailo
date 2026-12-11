@@ -25,6 +25,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Documentation
 
+- Tutorial 07: partial models via PyTorch submodules; mixed-precision
+  (``a16_w16`` / ``a8_w4``) notes in Tutorial 04 and the user guide.
 - Tutorial 06: ONNX path for detection (``compile_onnx``, end nodes, NMS builder).
 - Switch Sphinx docs to the PyData theme.
 - Tutorials 01–05 (quickstart, workflow, accuracy, quantization, device batching);

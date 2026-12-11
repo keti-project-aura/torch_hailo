@@ -258,7 +258,9 @@ Expected outcome
 Next
 ----
 
+- :doc:`07_partial_model` — prefer a PyTorch submodule when you can cut in code
+  instead of ONNX end nodes.
 - :ref:`compile-onnx` in the user guide — short API summary of the same path.
-- :doc:`04_quantization` — what ``optimization_level`` does for classifiers.
+- :doc:`04_quantization` — ``optimization_level`` and mixed precision.
 - :doc:`05_device_batching` — sessions and frame batches (less critical for this
   single-context YOLO HEF, still useful for multi-context nets).

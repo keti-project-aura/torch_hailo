@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-import onnx
 import torch
 from torch import nn
 
