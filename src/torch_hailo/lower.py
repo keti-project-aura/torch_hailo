@@ -83,8 +83,9 @@ class HailoDFCCompiler:
         except TypeError:
             runner.translate_onnx_model(request.onnx_path, request.net_name)
         model_script = request.model_script or ""
-        if request.hw_arch == "hailo8" and "allow_hailo8" not in model_script:
-            # DFC 5.x disables hailo8 unless the model script opts in.
+        if _requires_allow_hailo8(request.hw_arch) and "allow_hailo8" not in model_script:
+            # DFC 5.x disables hailo8 unless the model script opts in. DFC 3.x
+            # does not know the command, so it is added only when needed.
             model_script = "allow_hailo8()\n" + model_script
         if model_script:
             runner.load_model_script(model_script)
@@ -99,6 +100,16 @@ class HailoDFCCompiler:
             with open(har_path, "rb") as har_file:
                 har = har_file.read()
         return CompileResult(hef=hef, har=har)
+
+
+def _requires_allow_hailo8(hw_arch: str) -> bool:
+    """Return True when the installed DFC gates ``hw_arch`` behind ``allow_hailo8()``."""
+
+    try:
+        from hailo_sdk_client.hw_consts.hw_arch import HWArch
+    except ImportError:
+        return False
+    return hw_arch in getattr(HWArch, "LEGACY_OPT_IN_HW_ARCHS", ())
 
 
 @dataclass

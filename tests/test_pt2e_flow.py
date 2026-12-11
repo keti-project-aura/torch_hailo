@@ -23,8 +23,19 @@ from torch_hailo import (
     lower_to_hailo,
     prepare_pt2e,
 )
-from torch_hailo.lower import CompileResult, HailoCompileRequest
-from torch_hailo.version import warn_if_untested_versions
+from torch_hailo.lower import CompileResult, HailoCompileRequest, _requires_allow_hailo8
+from torch_hailo.version import _major_minor, warn_if_untested_versions
+
+
+def _dfc_test_arch() -> str:
+    """Pick the arch the installed DFC can fully compile: 3.x is Hailo-8, 5.x is Hailo-10H."""
+
+    if not _HAS_DFC:
+        return "hailo10h"
+    import hailo_sdk_client
+
+    major = _major_minor(getattr(hailo_sdk_client, "__version__", "5.5"))
+    return "hailo8" if major is not None and major[0] < 5 else "hailo10h"
 
 
 class Tiny(nn.Module):
@@ -304,6 +315,49 @@ class Pt2eFlowTest(unittest.TestCase):
         messages = warn_if_untested_versions()
         self.assertIsInstance(messages, list)
 
+    def test_major_minor_parses_local_versions(self) -> None:
+        self.assertEqual(_major_minor("3.34.0"), (3, 34))
+        self.assertEqual(_major_minor("2.9.1+cpu"), (2, 9))
+        self.assertIsNone(_major_minor("unknown"))
+
+    def test_version_matrix_accepts_both_toolchains(self) -> None:
+        from torch_hailo import version
+
+        for name, tested in (("hailo_sdk_client", ((3, 34), (5, 5))), ("hailo_platform", ((4, 24), (5, 5)))):
+            self.assertEqual(version._EXPECTED[name], tested)
+
+    def test_allow_hailo8_only_when_dfc_gates_the_arch(self) -> None:
+        import sys
+        import types
+
+        module = types.ModuleType("hailo_sdk_client.hw_consts.hw_arch")
+        saved = {
+            name: sys.modules.get(name)
+            for name in ("hailo_sdk_client", "hailo_sdk_client.hw_consts", module.__name__)
+        }
+        try:
+            for name in ("hailo_sdk_client", "hailo_sdk_client.hw_consts"):
+                sys.modules[name] = types.ModuleType(name)
+
+            class LegacyGated:  # DFC 5.x
+                LEGACY_OPT_IN_HW_ARCHS = ["hailo8"]
+
+            class Ungated:  # DFC 3.x has no opt-in list
+                pass
+
+            sys.modules[module.__name__] = module
+            module.HWArch = LegacyGated
+            self.assertTrue(_requires_allow_hailo8("hailo8"))
+            self.assertFalse(_requires_allow_hailo8("hailo10h"))
+            module.HWArch = Ungated
+            self.assertFalse(_requires_allow_hailo8("hailo8"))
+        finally:
+            for name, original in saved.items():
+                if original is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = original
+
 
 @unittest.skipUnless(_HAS_DFC, "hailo_sdk_client is not installed")
 class DfcEmulatorTest(unittest.TestCase):
@@ -316,7 +370,7 @@ class DfcEmulatorTest(unittest.TestCase):
             model,
             example,
             calibration,
-            hw_arch="hailo10h",
+            hw_arch=_dfc_test_arch(),
         )
         self.assertGreater(len(hailo_model.hef), 0)
         self.assertIsNotNone(hailo_model.har)

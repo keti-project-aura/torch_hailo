@@ -53,22 +53,24 @@ Optional keyword arguments:
 ``hw_arch="hailo8"`` and ``allow_hailo8()``
 -------------------------------------------
 
-``allow_hailo8()`` is a Hailo model-script (``.alls``) command, not a Python
-API. In Dataflow Compiler 5.x, ``hailo8`` is a legacy architecture:
-``ClientRunner(hw_arch="hailo8")`` alone is not enough; the script must opt in
-with ``allow_hailo8()``.
-
-When you pass ``hw_arch="hailo8"`` to :func:`~torch_hailo.compile` or
-:func:`~torch_hailo.lower_to_hailo`, this package inserts that command into the
-model script automatically. You do not need a separate function argument.
+Compile for Hailo-8 with DFC 3.x:
 
 .. code-block:: python
 
    hailo_model = compile(model, example_inputs, calibration, hw_arch="hailo8")
 
+``allow_hailo8()`` is a Hailo model-script (``.alls``) command, not a Python
+API. DFC 5.x treats ``hailo8`` as a legacy architecture that must opt in with
+that command, while DFC 3.x rejects it as an unknown command. This package asks
+the installed DFC (``HWArch.LEGACY_OPT_IN_HW_ARCHS``) and adds the command only
+when it is required, so you never pass it yourself.
+
+Even with the opt-in, DFC 5.5 cannot build a Hailo-8 HEF: its allocator fails
+with ``unexpected/unsupported HW arch 8``. A Hailo-8 HEF needs DFC 3.x on the
+host and HailoRT 4.x on the device.
+
 Use ``model_script=`` only for other ``.alls`` commands (normalization, NMS,
-performance params, and so on). If your script already contains
-``allow_hailo8()``, it is not duplicated.
+performance params, and so on).
 
 Inference
 ---------
@@ -110,9 +112,9 @@ Version check
 -------------
 
 :func:`torch_hailo.version.warn_if_untested_versions` emits warnings when the
-installed DFC / PyTorch / torchao major.minor pins differ from the tested set
-(DFC 5.5, torch 2.9, torchao 0.17). It runs automatically inside the DFC
-compiler path.
+installed DFC / HailoRT / PyTorch / torchao major.minor versions are outside the
+tested set (DFC 3.34 or 5.5, HailoRT 4.24 or 5.5, torch 2.9, torchao 0.17). It
+runs automatically inside the DFC compiler path.
 
 Limits and pitfalls
 -------------------

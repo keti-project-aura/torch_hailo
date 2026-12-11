@@ -6,21 +6,43 @@ Prerequisites
 
 - Python 3.10+
 - x86_64 Linux for HEF compilation
-- Hailo AI Software Suite (Dataflow Compiler 5.5 and HailoRT) from the
+- A Hailo Dataflow Compiler wheel from the
   `Hailo Developer Zone <https://hailo.ai/developer-zone/>`_.
   ``hailo_sdk_client`` is not on PyPI.
-- Default hardware target is ``hailo10h``.
 - Compilation and :meth:`~torch_hailo.HailoModel.emulate` work without a Hailo
   device. :meth:`~torch_hailo.HailoModel.forward` needs HailoRT and a visible device.
 
+Hailo-8 and Hailo-10H use different toolchains:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Device
+     - Compile (host)
+     - Run (device)
+     - Status
+   * - Hailo-8
+     - DFC 3.34
+     - HailoRT 4.24
+     - HEF verified on hardware (``hailortcli``)
+   * - Hailo-10H
+     - DFC 5.5
+     - HailoRT 5.5
+     - Compile and ``emulate()`` verified, no hardware test yet
+
+DFC 5.5 cannot build a Hailo-8 HEF. Its allocator fails with
+``unexpected/unsupported HW arch 8`` even with ``allow_hailo8()``, and the
+HailoRT 5.5 driver and firmware cover Hailo-10 only.
+
 This repository does not redistribute Hailo installers, wheels, or drivers.
-Install the suite yourself, then put ``torch-hailo`` into the suite venv.
 
 Install
 -------
 
-The suite creates ``hailo_venv``. Activate it, install a torchao build that
-matches DFC 5.5 (PyTorch 2.9.1), then install this package.
+Install ``torch-hailo`` into the environment that holds your DFC. Both
+toolchains work with PyTorch 2.9.1 and ``torchao==0.17.0``.
+
+**Hailo-10H.** The suite creates ``hailo_venv``:
 
 .. code-block:: bash
 
@@ -28,6 +50,21 @@ matches DFC 5.5 (PyTorch 2.9.1), then install this package.
    pip install torchao==0.17.0
    pip install -e /path/to/torch_hailo
    python -m unittest tests.test_pt2e_flow
+
+**Hailo-8.** Create a separate environment for DFC 3.34. Clear ``PYTHONPATH``
+so other workspaces do not leak into it. DFC 3.34 pins ``numpy``, ``onnx``, and
+``protobuf``, so install the rest with constraints:
+
+.. code-block:: bash
+
+   python3.12 -m venv hailo_dfc3_venv && source hailo_dfc3_venv/bin/activate
+   unset PYTHONPATH
+   pip install ./hailo_dataflow_compiler-3.34.0-py3-none-linux_x86_64.whl
+   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1
+   printf 'numpy==1.26.4\nonnx==1.16.0\nprotobuf==3.20.3\nml-dtypes<0.5\n' > constraints.txt
+   pip install -c constraints.txt torchao==0.17.0 onnxscript
+   pip install -e /path/to/torch_hailo --no-deps
+   pip check && python -m unittest tests.test_pt2e_flow
 
 Quick start
 -----------

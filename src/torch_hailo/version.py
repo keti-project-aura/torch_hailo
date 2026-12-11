@@ -1,14 +1,21 @@
-"""Warn when the installed DFC stack does not match the tested pin set."""
+"""Warn when the installed Hailo stack does not match a tested combination."""
 
 from __future__ import annotations
 
 import warnings
 
-
-_EXPECTED = {
-    "hailo_sdk_client": (5, 5),
-    "torch": (2, 9),
-    "torchao": (0, 17),
+# Tested (major, minor) versions per package. A package may list several
+# versions because Hailo-8 and Hailo-10H use different toolchains:
+#
+# * Hailo-8:   DFC 3.34 compiles HEFs, HailoRT 4.24 runs them.
+# * Hailo-10H: DFC 5.5 compiles HEFs, HailoRT 5.5 runs them.
+#
+# DFC 5.5 cannot allocate a hailo8 HEF, so it is tested for hailo10h only.
+_EXPECTED: dict[str, tuple[tuple[int, int], ...]] = {
+    "hailo_sdk_client": ((3, 34), (5, 5)),
+    "hailo_platform": ((4, 24), (5, 5)),
+    "torch": ((2, 9),),
+    "torchao": ((0, 17),),
 }
 
 
@@ -23,7 +30,7 @@ def _major_minor(version: str) -> tuple[int, int] | None:
 
 
 def warn_if_untested_versions() -> list[str]:
-    """Return and emit warnings for packages outside the tested major.minor pins."""
+    """Return and emit warnings for packages outside the tested major.minor set."""
 
     messages: list[str] = []
     for name, expected in _EXPECTED.items():
@@ -35,11 +42,9 @@ def warn_if_untested_versions() -> list[str]:
         if raw is None:
             continue
         actual = _major_minor(str(raw))
-        if actual is None or actual != expected:
-            message = (
-                f"{name} {raw} is installed; torch-hailo was tested with "
-                f"{name} {expected[0]}.{expected[1]}.x."
-            )
+        if actual is None or actual not in expected:
+            tested = ", ".join(f"{major}.{minor}.x" for major, minor in expected)
+            message = f"{name} {raw} is installed; torch-hailo was tested with {name} {tested}."
             messages.append(message)
             warnings.warn(message, UserWarning, stacklevel=2)
     return messages
