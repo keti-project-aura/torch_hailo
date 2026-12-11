@@ -124,6 +124,21 @@ Use `model_script=` only for other `.alls` commands (normalization, NMS, perform
 
 `HailoModel.emulate()` loads the attached HAR and runs `InferenceContext.SDK_QUANTIZED` on the host. `compare_to_reference()` measures absolute error against the in-process `convert_pt2e` graph. Loaded artifacts keep HEF/HAR only.
 
+## Device test
+
+`tests/test_device_forward.py` runs a compiled HEF on a real device and compares it with the host emulator. The device usually cannot compile, so build a fixture on the compile host and copy it over:
+
+```bash
+# Compile host (DFC installed)
+python scripts/make_device_fixture.py --hw-arch hailo8 --out /tmp/fixture
+rsync -a /tmp/fixture/ device:~/fixture/
+
+# Device (HailoRT + torch + torch_hailo installed)
+TORCH_HAILO_FIXTURE=~/fixture python -m unittest tests.test_device_forward -v
+```
+
+Without `TORCH_HAILO_FIXTURE`, `hailo_platform`, or a visible device, these tests are skipped, so CI is unaffected.
+
 ## Limits
 
 - Batch size 1 and the same static shape used for `torch.export`

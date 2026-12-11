@@ -732,43 +732,51 @@ def _feeds_for_vstreams(args, input_names, input_infos) -> dict[str, np.ndarray]
         info = info_by_name.get(name, input_infos[len(feeds)] if input_infos else None)
         array = tensor.detach().cpu().contiguous().float().numpy()
         if info is not None:
-            array = _align_layout(array, tuple(info.shape))
+            array = _align_layout(array, info)
         feeds[info.name if info is not None else name] = array
     return feeds
 
 
-def _align_layout(array: np.ndarray, vstream_shape: tuple[int, ...]) -> np.ndarray:
-    if array.ndim == 4 and len(vstream_shape) == 4:
-        nchw = array.shape
-        nhwc = (nchw[0], nchw[2], nchw[3], nchw[1])
-        if _shape_compatible(nhwc, vstream_shape) and not _shape_compatible(nchw, vstream_shape):
-            return np.ascontiguousarray(np.transpose(array, (0, 2, 3, 1)))
-    return array
+def _vstream_frame_shape(info) -> tuple[int, ...]:
+    """Per-frame shape HailoRT reports for a vstream, without the batch axis."""
+
+    return tuple(int(dim) for dim in info.shape)
 
 
-def _shape_compatible(actual: tuple[int, ...], expected: tuple[int, ...]) -> bool:
-    if len(actual) != len(expected):
-        return False
-    for left, right in zip(actual, expected):
-        if right in (-1, 0):
-            continue
-        if left != right:
-            return False
-    return True
+def _vstream_order(info) -> str:
+    order = getattr(getattr(info, "format", None), "order", None)
+    return str(getattr(order, "name", order)).split(".")[-1].upper()
+
+
+def _align_layout(array: np.ndarray, info) -> np.ndarray:
+    """Convert a rank-4 NCHW input into the NHWC frames an ``NHWC`` vstream expects.
+
+    HailoRT reports a vstream as a 3-D frame such as ``(H, W, C)``. PyTorch
+    rank-4 inputs are NCHW, so they are always transposed; passing them through
+    would be reinterpreted as NHWC memory and silently produce wrong results.
+    """
+
+    frame = _vstream_frame_shape(info)
+    if array.ndim != 4 or len(frame) != 3 or _vstream_order(info) != "NHWC":
+        return array
+    _, channels, height, width = array.shape
+    if (height, width, channels) != frame:
+        raise ValueError(
+            f"Input '{info.name}' has NCHW shape {tuple(array.shape)}, but the HEF expects "
+            f"NHWC frames of shape {frame} (H, W, C). Use the shape given to lower_to_hailo."
+        )
+    return np.ascontiguousarray(np.transpose(array, (0, 2, 3, 1)))
 
 
 def _outputs_from_result(result, output_infos, device: torch.device) -> list[torch.Tensor]:
+    """Return outputs in PyTorch layout: rank-4 ``NHWC`` vstreams become NCHW."""
+
     tensors = []
     for info in output_infos:
         value = result[info.name] if isinstance(result, dict) else result
         array = np.asarray(value)
-        if array.ndim == 4:
-            vshape = tuple(info.shape)
-            nchw = (array.shape[0], array.shape[3], array.shape[1], array.shape[2])
-            if _shape_compatible(nchw, vshape) or (
-                len(vshape) == 4 and vshape[1] not in (-1, 0) and array.shape[-1] == vshape[1]
-            ):
-                array = np.transpose(array, (0, 3, 1, 2))
+        if array.ndim == 4 and _vstream_order(info) == "NHWC":
+            array = np.transpose(array, (0, 3, 1, 2))
         tensors.append(torch.from_numpy(np.ascontiguousarray(array)).to(device))
     return tensors
 
