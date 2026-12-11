@@ -60,10 +60,25 @@ make clean
 
 `_build/` is gitignored and should not be committed.
 
-## GitHub Pages
+## CI and GitHub Pages
 
-On every relevant push to `main`, [`.github/workflows/docs.yml`](../.github/workflows/docs.yml) builds this tree and deploys to:
+[`.github/workflows/docs.yml`](../.github/workflows/docs.yml) builds this tree with `sphinx-build -W` (warnings are errors) on every push to `main` and every pull request that touches `docsrc/`, `src/torch_hailo/`, or the workflow. You can also run it manually from the Actions tab (`workflow_dispatch`). The Hailo SDK is not required; only PyTorch CPU wheels and autodoc imports are used.
 
-https://soboroo.github.io/torch_hailo/
+The built site is attached to each run as the `github-pages` artifact. Download it from the run summary to browse the docs without building locally.
 
-You can also run the **docs** workflow manually from the Actions tab (`workflow_dispatch`). Hailo SDK is not required for the docs build; only PyTorch CPU wheels and autodoc imports are used.
+### Publishing to Pages
+
+Deployment is opt-in because **GitHub Free does not support Pages for private repositories**. This repository is private, so the deploy job is skipped by default. To publish at https://keti-project-aura.github.io/torch_hailo/:
+
+1. Make the repository public, or move the organization to a plan that supports private Pages.
+2. Enable Pages with the workflow as its source:
+
+   ```bash
+   gh api -X POST repos/keti-project-aura/torch_hailo/pages -f build_type=workflow
+   ```
+
+3. Turn the deploy job on with a repository variable, then re-run the **docs** workflow:
+
+   ```bash
+   gh variable set PAGES_ENABLED --body true --repo keti-project-aura/torch_hailo
+   ```

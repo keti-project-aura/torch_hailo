@@ -6,7 +6,7 @@ Compile a PyTorch model to a Hailo HEF with the [PyTorch 2 Export PTQ](https://d
 
 ## Documentation
 
-- Published site (GitHub Pages): https://soboroo.github.io/torch_hailo/
+- Published site (GitHub Pages): https://keti-project-aura.github.io/torch_hailo/ once Pages is enabled. GitHub Free does not support Pages for private repositories, so until the repository is public or on a paid plan, build the docs locally or download the CI artifact (see [`docsrc/README.md`](docsrc/README.md))
 - Sources: [`docsrc/`](docsrc/) (same layout idea as [torch_tensorrt/docsrc](https://github.com/pytorch/TensorRT/tree/main/docsrc))
 
 Build locally:
@@ -16,7 +16,7 @@ pip install -r docsrc/requirements.txt
 sphinx-build -b html docsrc docsrc/_build/html
 ```
 
-Then open `docsrc/_build/html/index.html`. See [`docsrc/README.md`](docsrc/README.md) for details. Pushing to `main` (under `docsrc/`, `src/torch_hailo/`, or the docs workflow) rebuilds and deploys Pages.
+Then open `docsrc/_build/html/index.html`. See [`docsrc/README.md`](docsrc/README.md) for details. The docs workflow builds the site on every relevant push and pull request, and deploys it to Pages when Pages is enabled.
 
 This repository does not redistribute Hailo software. Installers (`*.run`), Dataflow Compiler wheels, HailoRT, drivers (`*.deb`), and an extracted `hailo_ai_sw_suite/` are excluded from Git and source distributions. Install the suite yourself from the [Hailo Developer Zone](https://hailo.ai/developer-zone/).
 

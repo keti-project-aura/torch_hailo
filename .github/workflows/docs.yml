@@ -1,22 +1,27 @@
 name: docs
 
+# The build job runs on every relevant push and pull request so broken docs are
+# caught early. Deployment to GitHub Pages is opt-in: GitHub Free does not
+# support Pages for private repositories, so the deploy job only runs when the
+# repository variable PAGES_ENABLED is "true" (Settings > Secrets and variables
+# > Actions > Variables) and Pages is set to "GitHub Actions" as its source.
 on:
   push:
     branches: [main]
-    paths:
+    paths: &docs_paths
       - "docsrc/**"
       - "src/torch_hailo/**"
       - ".github/workflows/docs.yml"
       - "pyproject.toml"
+  pull_request:
+    paths: *docs_paths
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: docs-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,7 +41,7 @@ jobs:
           pip install torchao numpy onnx onnxscript
           pip install -r docsrc/requirements.txt
       - name: Build HTML
-        run: sphinx-build -b html docsrc docs/_build/html
+        run: sphinx-build -W --keep-going -b html docsrc docs/_build/html
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
@@ -44,7 +49,11 @@ jobs:
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request' && vars.PAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

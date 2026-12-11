@@ -46,5 +46,5 @@ intersphinx_mapping = {
     "numpy": ("https://numpy.org/doc/stable", None),
 }
 
-# Project Pages URL: https://<user>.github.io/torch_hailo/
-html_baseurl = "https://soboroo.github.io/torch_hailo/"
+# Project Pages URL once Pages is enabled for the repository.
+html_baseurl = "https://keti-project-aura.github.io/torch_hailo/"
