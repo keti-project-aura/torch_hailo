@@ -181,7 +181,7 @@ hailo_model = compile(model, example_inputs, calibration, verbose=0)         # w
 hailo_model = compile(model, example_inputs, calibration, log_dir="sdk_logs")  # keep the SDK log files
 ```
 
-The setting covers the Hailo SDK and torch_hailo's own progress lines. It does not silence PyTorch or torchao warnings, or messages printed when those packages are imported. No log files are written unless you pass `log_dir`. If the SDK fails, the end of its hidden output (even at `verbose=0`) is attached to the `HailoCompilerError` message. Progress lines use the standard `logging` logger `"torch_hailo"`; configure it like any other logger.
+The setting covers the Hailo SDK and torch_hailo's own progress lines. It does not silence PyTorch or torchao warnings, or messages printed when those packages are imported. No log files are written unless you pass `log_dir`. If the SDK fails, `HailoCompilerError` includes the original exception, short **Suggested next steps** for common parse failures (for example Flatten after pooling, or DFC-recommended `end_node_names`), and the end of the hidden SDK output (even at `verbose=0`). Progress lines use the standard `logging` logger `"torch_hailo"`; configure it like any other logger.
 
 ## Limits
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import re
 import sys
 import tempfile
 from collections.abc import Iterator
@@ -34,9 +35,19 @@ logger = logging.getLogger("torch_hailo")
 # The capture that is currently hiding SDK output, so progress lines can step out of it.
 _active_capture: _CapturedOutput | None = None
 
+# DFC often suggests end nodes in parse failures; keep a short, copyable list.
+_END_NODE_RE = re.compile(
+    r"using these end node names:\s*(.+?)(?:\n|$)",
+    re.IGNORECASE,
+)
+
 
 class HailoCompilerError(RuntimeError):
-    """A Hailo SDK call failed. The message ends with the SDK output that was hidden."""
+    """A Hailo SDK call failed.
+
+    The message includes the original exception, optional next-step hints for
+    common parse/compile failures, and the tail of any hidden SDK output.
+    """
 
 
 def check_verbosity(verbose: int) -> int:
@@ -98,8 +109,13 @@ def sdk_session(verbose: int, log_dir: str | os.PathLike | None = None) -> Itera
         except Exception as exc:
             if capture is None:
                 raise
-            tail = _tail(capture.text(), collected.lines)
+            captured = capture.text()
+            tail = _tail(captured, collected.lines)
+            blob = "\n".join([f"{type(exc).__name__}: {exc}", captured, *collected.lines])
             message = f"{type(exc).__name__}: {exc}"
+            hints = hints_for_compiler_failure(blob)
+            if hints:
+                message += f"\n\nSuggested next steps:\n{hints}"
             if tail:
                 message += f"\n\nLast SDK output:\n{tail}"
             if keep is not None:
@@ -111,6 +127,90 @@ def sdk_session(verbose: int, log_dir: str | os.PathLike | None = None) -> Itera
                 text = "\n".join([capture.text(), *collected.lines]).strip()
                 if text:
                     logger.debug("Hailo SDK output:\n%s", text)
+
+
+def hints_for_compiler_failure(text: str) -> str | None:
+    """Return bullet hints for common DFC parse/compile failures, or ``None``.
+
+    Matching is based on exception text and captured SDK output. Hints point at
+    public torch-hailo paths (submodule ``compile``, ``end_node_names``,
+    ``compile_onnx``, ``optimization_level``) rather than inventing new APIs.
+    """
+
+    if not text:
+        return None
+    lower = text.lower()
+    steps: list[str] = []
+
+    end_nodes = _extract_end_node_names(text)
+    if end_nodes:
+        quoted = ", ".join(repr(name) for name in end_nodes)
+        steps.append(
+            f"The DFC suggested cutting the graph at: {quoted}. "
+            "Pass those names as end_node_names= to compile() / compile_onnx(), "
+            "or compile a PyTorch submodule that already ends there "
+            "(see the partial-model tutorial)."
+        )
+    elif "flatten" in lower and (
+        "unsupportedshuffle" in lower.replace("_", "")
+        or "unsupportedshufflelayererror" in lower.replace(" ", "")
+        or "failed to determine type of layer" in lower
+    ):
+        steps.append(
+            "Flatten after pooling often fails DFC parse (for example SqueezeNet). "
+            "Compile only the feature trunk as a submodule and keep the classifier "
+            "on the host, or cut with end_node_names at GlobalAveragePool "
+            "(see the partial-model tutorial)."
+        )
+    elif "unsupportedshufflelayererror" in lower.replace(" ", "").replace("_", "") or (
+        "unsupportedshuffle" in lower.replace("_", "")
+    ):
+        steps.append(
+            "Unsupported shuffle / reshape patterns usually mean a decode or "
+            "postprocess tail. Cut with end_node_names before that tail, or use "
+            "compile_onnx() plus model_script_builder for HailoRT NMS "
+            "(see the ONNX detection tutorial)."
+        )
+
+    if "parsingwithrecommendationexception" in lower.replace(" ", "").replace("_", ""):
+        if not end_nodes:
+            steps.append(
+                "DFC parse failed with a recommendation exception. Inspect the "
+                "SDK output for suggested end node names, then retry with "
+                "end_node_names= or a smaller PyTorch submodule."
+            )
+
+    if any(token in lower for token in ("layer_norm", "group_norm", "embedding", "scaled_dot_product")):
+        steps.append(
+            "Ops such as layer_norm / embedding are outside the supported single-HEF "
+            "scope. Split them off the submodule you compile, or replace them before export."
+        )
+
+    if "quantizelinear" in lower or "dequantizelinear" in lower:
+        steps.append(
+            "The DFC does not import external Q/DQ. Export an FP32 graph; torch-hailo "
+            "already lowers the folded float model for you on the compile() path."
+        )
+
+    if not steps:
+        return None
+    # Preserve order, drop duplicates if several rules fired with the same text.
+    unique: list[str] = []
+    for step in steps:
+        if step not in unique:
+            unique.append(step)
+    return "\n".join(f"- {step}" for step in unique)
+
+
+def _extract_end_node_names(text: str) -> list[str]:
+    match = _END_NODE_RE.search(text)
+    if match is None:
+        return []
+    raw = match.group(1).strip().strip("'\"")
+    if not raw:
+        return []
+    parts = re.split(r"\s*,\s*", raw)
+    return [part.strip().strip("'\"") for part in parts if part.strip()]
 
 
 @contextlib.contextmanager

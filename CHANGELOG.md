@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `HailoCompilerError` suggests next steps for common DFC parse failures
+  (Flatten / shuffle tails, recommended `end_node_names`, blocked norms).
 - `compile_onnx()` to lower an existing ONNX file without PT2E, plus
   `end_node_names` and `model_script_builder` on `compile()`, `compile_onnx()`,
   and `lower_to_hailo()` for DFC graph cuts and post-translate ALLS (for example

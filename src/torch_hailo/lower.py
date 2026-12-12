@@ -703,7 +703,8 @@ def _reject_unsupported_ops(model: GraphModule) -> None:
         unique = ", ".join(sorted(set(found)))
         raise ValueError(
             "This graph cannot be compiled to Hailo as a single model. "
-            "Replace the unsupported ops or split the model. "
+            "Replace the unsupported ops or compile a submodule that excludes them "
+            "(see the partial-model tutorial). "
             f"Blocked ops: {unique}. "
             "Pass allow_unsupported_ops=True to lower_to_hailo to continue experimentally."
         )

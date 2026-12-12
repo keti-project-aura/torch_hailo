@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from torch_hailo import HailoCompilerError, _logs
-from torch_hailo._logs import check_verbosity, progress, sdk_session
+from torch_hailo._logs import check_verbosity, hints_for_compiler_failure, progress, sdk_session
 
 
 class _FakeSdkLogger(logging.Logger):
@@ -203,6 +203,43 @@ class SdkSessionTest(unittest.TestCase):
                 progress(1, "one")
                 progress(1, "two")
             self.assertEqual(len(logger.handlers), 1)
+
+    def test_flatten_parse_failure_gets_submodule_hint(self) -> None:
+        text = (
+            "ParsingWithRecommendationException: Parsing failed.\n"
+            "UnsupportedShuffleLayerError in op /inner/Flatten: "
+            "Failed to determine type of layer to create in node /inner/Flatten\n"
+            "Please try to parse the model again, using these end node names: "
+            "/inner/GlobalAveragePool\n"
+        )
+        hints = hints_for_compiler_failure(text)
+        assert hints is not None
+        self.assertIn("end_node_names", hints)
+        self.assertIn("/inner/GlobalAveragePool", hints)
+        self.assertIn("partial-model", hints)
+
+    def test_detection_shuffle_hint_points_at_onnx_tutorial(self) -> None:
+        hints = hints_for_compiler_failure(
+            "UnsupportedShuffleLayerError in op /model.22/dfl/Reshape"
+        )
+        assert hints is not None
+        self.assertIn("compile_onnx", hints)
+        self.assertIn("ONNX detection", hints)
+
+    def test_unknown_failure_has_no_hints(self) -> None:
+        self.assertIsNone(hints_for_compiler_failure("RuntimeError: allocator OOM"))
+
+    def test_wrapped_failure_includes_suggested_next_steps(self) -> None:
+        with self.assertRaises(HailoCompilerError) as caught:
+            with sdk_session(1):
+                os.write(2, b"UnsupportedShuffleLayerError in op /inner/Flatten\n")
+                raise RuntimeError(
+                    "Parsing failed. Please try to parse the model again, "
+                    "using these end node names: /inner/GlobalAveragePool"
+                )
+        message = str(caught.exception)
+        self.assertIn("Suggested next steps:", message)
+        self.assertIn("/inner/GlobalAveragePool", message)
 
     @staticmethod
     def _env() -> dict[str, str]:

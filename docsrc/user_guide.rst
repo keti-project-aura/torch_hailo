@@ -249,12 +249,14 @@ files in that folder. While compiling, the working directory is switched to a
 temporary folder and restored afterwards, because the SDK's native allocator
 writes into the current directory.
 
-If the SDK fails, the end of the hidden output (also at ``verbose=0``) is attached to the
-:class:`~torch_hailo.HailoCompilerError` message. Progress lines use the standard
-``logging`` logger ``"torch_hailo"``; when your application has set up no
-logging, they go to stderr. Output is captured at the file-descriptor level, so
-it is hidden for native code too, but the capture is process-wide and also
-swallows output of other threads while ``compile()`` runs.
+If the SDK fails, :class:`~torch_hailo.HailoCompilerError` carries the original
+exception, optional **Suggested next steps** for common parse failures
+(``Flatten`` / shuffle tails, DFC-recommended ``end_node_names``, unsupported
+norms), and the end of the hidden SDK output (also at ``verbose=0``). Progress
+lines use the standard ``logging`` logger ``"torch_hailo"``; when your
+application has set up no logging, they go to stderr. Output is captured at the
+file-descriptor level, so it is hidden for native code too, but the capture is
+process-wide and also swallows output of other threads while ``compile()`` runs.
 
 Inference
 ---------

@@ -70,10 +70,12 @@ def compile(
     * ``2``: the progress lines plus everything the Hailo SDK prints.
 
     This covers the Hailo SDK and the ``torch_hailo`` progress lines, not
-    PyTorch or torchao warnings. If the SDK fails, the end of its hidden output
-    is attached to the :class:`~torch_hailo.HailoCompilerError`. Progress lines
-    use the standard ``logging`` logger ``"torch_hailo"``. No log files are
-    written unless ``log_dir`` names a folder to keep the SDK's log files in.
+    PyTorch or torchao warnings. If the SDK fails,
+    :class:`~torch_hailo.HailoCompilerError` includes suggested next steps for
+    common parse failures when recognized, plus the end of the hidden SDK
+    output. Progress lines use the standard ``logging`` logger ``"torch_hailo"``.
+    No log files are written unless ``log_dir`` names a folder to keep the SDK's
+    log files in.
     """
 
     check_verbosity(verbose)
