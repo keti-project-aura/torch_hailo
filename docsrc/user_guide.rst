@@ -431,7 +431,7 @@ of images where the device and FP32 give the same top-1 class. FPS is
      -
      -
      -
-     - compile fails: ``Flatten`` after global pooling is not parsed
+     - full graph fails (``Flatten``); see notes for a submodule workaround
 
 - The conversion is not the cause of the losses. For the three models with the
   largest loss, the DFC's floating-point emulation of the compiled graph matches
@@ -441,7 +441,15 @@ of images where the device and FP32 give the same top-1 class. FPS is
   CPU and helps a lot for some models: mobilenet_v2 goes from cosine 0.86 to
   0.99 in the host emulator (compile time from 1 to 6 minutes),
   mobilenet_v3_large from 0.56 to 0.77. efficientnet_b0 only reaches 0.36.
-  Level 2 gave no further gain on mobilenet_v2 and took 9 minutes.
+  Level 2 gave no further gain on mobilenet_v2 and took 9 minutes. On
+  mobilenet_v2, adding Hailo Model Zoo-style
+  ``post_quantization_optimization(bias_correction, policy=enabled)`` on top of
+  level 1 did not raise emulator cosine further (still ~0.99).
+- ``squeezenet1_1``: full ``compile()`` fails because ONNX emits ``Flatten``
+  after global pooling. Compiling only ``model.features`` and running
+  ``model.classifier`` on the host succeeds; the hybrid emulator matched FP32
+  logits at cosine ≈ 1.0 on an Imagenette subset (same idea as
+  :doc:`tutorials/07_partial_model`).
 - A model with more than one context is limited by context switches when run
   one frame at a time (about 22 FPS for resnet50). Passing several frames in
   one ``forward()`` call sets HailoRT's configure ``batch_size`` to that frame

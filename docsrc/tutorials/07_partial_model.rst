@@ -136,6 +136,17 @@ knobs as for full models:
 Do **not** pass the full detector into ``compile()`` and hope ``end_node_names``
 will invent a clean cut unless you are on the ONNX path and know the node names.
 
+Worked example — SqueezeNet features
+------------------------------------
+
+Full ``torchvision.models.squeezenet1_1`` fails DFC parse
+(``UnsupportedShuffleLayerError`` on the ``Flatten`` after pooling). Compiling
+only ``model.features`` and running ``model.classifier`` on the host succeeds.
+On an Imagenette subset the hybrid path (Hailo emulator features + CPU head)
+matched FP32 logits at cosine ≈ 1.0. The numeric columns in the tested-models
+table stay empty for SqueezeNet because that table is full-graph device scores
+at default settings; this workaround is the supported path for that network.
+
 When to switch to ONNX cuts
 ---------------------------
 

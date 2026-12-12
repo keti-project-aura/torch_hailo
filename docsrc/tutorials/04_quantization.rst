@@ -73,9 +73,11 @@ toolchain):
      - ~0.36
      - still not usable
 
-Level 2 did not help MobileNetV2 further and took about 9 minutes. Valid values
-are ``0``–``4``. Do not also put ``model_optimization_flavor`` in
-``model_script``; ``compile()`` raises if both are set.
+Level 2 did not help MobileNetV2 further and took about 9 minutes. Adding
+Hailo Model Zoo-style ``bias_correction`` on top of level 1 also left cosine
+near 0.99 (no further gain). Valid values are ``0``–``4``. Do not also put
+``model_optimization_flavor`` in ``model_script``; ``compile()`` raises if both
+are set.
 
 Exercise B — Pass a raw model script
 ------------------------------------
